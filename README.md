@@ -149,11 +149,25 @@ go build -o sbeads ./cmd/bd
 ./sbeads version
 ```
 
-To install system-wide or into `$GOPATH/bin`:
+### System Install (`install` / `uninstall`)
+Install, update, or remove the binary system-wide (requires root; mirroring the `firepro` install workflow):
+
+```bash
+sudo sbeads install            # atomically install to /usr/local/bin/sbeads (0755)
+sudo sbeads install --update   # validate ELF candidate, then atomically replace
+sudo sbeads uninstall          # remove /usr/local/bin/sbeads (workspace data preserved)
+```
+
+- `install` is idempotent: if the running binary is already the target file (same inode), it reports `unchanged` without writing.
+- `install --update` rejects non-regular, sub-1024-byte, or non-ELF candidates and refuses to replace the active target with itself before any write.
+- Copying uses a temporary file in the destination directory plus atomic rename, so replacing a running binary is safe.
+- `install`/`uninstall` never open the database or touch `.sbeads/`, `.gitignore`, `AGENTS.md`, or `~/.agents/skills/sbeads`. There is no systemd unit, config file, or service lifecycle.
+- Both commands support `--json` (`status`, `target`, `version`).
+
+Alternatively install into `$GOPATH/bin`:
 ```bash
 go install ./cmd/bd
-# Binary will be named 'bd' in $GOPATH/bin, or move 'sbeads':
-sudo mv ./sbeads /usr/local/bin/sbeads
+# Binary will be named 'bd' in $GOPATH/bin
 ```
 
 ---
@@ -717,9 +731,19 @@ sbeads skill install [--force] [--json]
 
 ---
 
+### 23. `install` & `uninstall`
+Installs or removes the system binary at `/usr/local/bin/sbeads`. Root is required (`must run as root (use sudo)`); workspace data and installed skills are never modified.
+
+```bash
+sudo sbeads install [--update] [--json]
+sudo sbeads uninstall [--json]
+```
+
+---
+
 ### JSON Output
 
-All mutating and query commands accept `--json` for machine-readable output with consistent issue fields (`id`, `title`, `issue_type`, `priority`, `status`, `labels`, `comment_count`, timestamps). List and ready commands return arrays; single-issue commands return objects.
+All mutating and query commands accept `--json` for machine-readable output with consistent issue fields (`id`, `title`, `issue_type`, `priority`, `status`, `labels`, `comment_count`, timestamps). List and ready commands return arrays; single-issue commands return objects. `install`/`uninstall` return `{status, target, version}`; `init`, `doctor`, `prime`, and `skill` return their own structured objects.
 
 ---
 

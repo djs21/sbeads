@@ -24,6 +24,11 @@ func NewRootCmd() *cobra.Command {
 			if cmd.Name() == "sbeads" || cmd.Name() == "version" || cmd.Name() == "help" {
 				return nil
 			}
+			// System binary install/uninstall must not touch workspace data.
+			switch cmd.CommandPath() {
+			case "sbeads install", "sbeads uninstall":
+				return nil
+			}
 
 			dbPath := dbPathFlag
 			if dbPath == "" {
@@ -101,6 +106,8 @@ func NewRootCmd() *cobra.Command {
 	rootCmd.AddCommand(NewCommentCmd())
 	rootCmd.AddCommand(NewCommentsCmd())
 	rootCmd.AddCommand(NewDoctorCmd())
+	rootCmd.AddCommand(NewInstallCmd())
+	rootCmd.AddCommand(NewUninstallCmd())
 
 	return rootCmd
 }
