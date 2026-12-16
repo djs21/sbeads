@@ -149,15 +149,18 @@ go build -o sbeads ./cmd/bd
 ./sbeads version
 ```
 
-### System Install (`install` / `uninstall`)
-Install, update, or remove the binary system-wide (requires root; mirroring the `firepro` install workflow):
+### Install (`install` / `uninstall`)
+Install, update, or remove the binary with `firepro`-style safety. When run as a normal user, `sbeads install` scans `PATH` for a writable directory under `$HOME` — preferring `$HOME/.local/bin`, then `$HOME/bin`, then the first writable `PATH` entry under `$HOME` — and installs there without root. If no usable `$HOME` `PATH` directory exists (or when run as root), it falls back to `/usr/local/bin/sbeads`, which requires root.
 
 ```bash
-sudo sbeads install            # atomically install to /usr/local/bin/sbeads (0755)
-sudo sbeads install --update   # validate ELF candidate, then atomically replace
-sudo sbeads uninstall          # remove /usr/local/bin/sbeads (workspace data preserved)
+sbeads install                 # non-root: install into a writable $HOME PATH dir (e.g. ~/.local/bin/sbeads)
+sudo sbeads install            # root: install to /usr/local/bin/sbeads (0755)
+sbeads install --update        # validate ELF candidate, then atomically replace the resolved target
+sbeads uninstall               # remove the resolved binary (workspace data preserved)
 ```
 
+- Target resolution: non-root picks the first usable `$HOME` `PATH` directory in precedence order `~/.local/bin`, `~/bin`, then other `PATH` entries under `$HOME`; entries outside `$HOME` are ignored. Missing conventional `~/.local/bin`/`~/bin` entries listed on `PATH` are created. Root always targets `/usr/local/bin/sbeads`.
+- Root is required only when the resolved target is `/usr/local/bin/sbeads` (`must run as root (use sudo)`). `uninstall` uses the same resolution; if only a system binary exists, non-root uninstall reports the `sudo` requirement.
 - `install` is idempotent: if the running binary is already the target file (same inode), it reports `unchanged` without writing.
 - `install --update` rejects non-regular, sub-1024-byte, or non-ELF candidates and refuses to replace the active target with itself before any write.
 - Copying uses a temporary file in the destination directory plus atomic rename, so replacing a running binary is safe.
@@ -732,11 +735,12 @@ sbeads skill install [--force] [--json]
 ---
 
 ### 23. `install` & `uninstall`
-Installs or removes the system binary at `/usr/local/bin/sbeads`. Root is required (`must run as root (use sudo)`); workspace data and installed skills are never modified.
+Installs or removes the sbeads binary. Non-root installs target a writable `PATH` directory under `$HOME` (preferring `~/.local/bin`, then `~/bin`, then other writable `PATH` entries under `$HOME`); root installs and the fallback use `/usr/local/bin/sbeads`. Root is required only for the `/usr/local/bin/sbeads` target (`must run as root (use sudo)`). Workspace data and installed skills are never modified.
 
 ```bash
-sudo sbeads install [--update] [--json]
-sudo sbeads uninstall [--json]
+sbeads install [--update] [--json]        # user PATH dir when available
+sudo sbeads install [--update] [--json]   # /usr/local/bin/sbeads
+sbeads uninstall [--json]
 ```
 
 ---

@@ -179,23 +179,45 @@ func TestValidateELFBinaryAndInstallBinary(t *testing.T) {
 
 func TestInstallCommandRootCheck(t *testing.T) {
 	dir := t.TempDir()
-	target := filepath.Join(dir, "sbeads")
-	withInstallTarget(t, target)
+	home := filepath.Join(dir, "home")
+	if err := os.MkdirAll(home, 0755); err != nil {
+		t.Fatalf("mkdir home: %v", err)
+	}
+	systemTarget := filepath.Join(dir, "system", "sbeads")
+	withSystemInstallPath(t, systemTarget)
+	withInstallTarget(t, "")
+	setupPathEnv(t, home, "/usr/bin:/bin")
+
 	withUID(t, 1000)
-
 	if _, err := executeCmd("install"); err == nil || !strings.Contains(err.Error(), "must run as root (use sudo)") {
-		t.Fatalf("expected non-root install error, got %v", err)
+		t.Fatalf("expected non-root system install error, got %v", err)
 	}
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("non-root install must not create target")
+	if pathExists(systemTarget) {
+		t.Fatalf("non-root install must not create system target")
 	}
 
-	writeTestFile(t, target, []byte("installed"), 0755)
-	if _, err := executeCmd("uninstall"); err == nil || !strings.Contains(err.Error(), "must run as root (use sudo)") {
-		t.Fatalf("expected non-root uninstall error, got %v", err)
+	withUID(t, 0)
+	if out, err := executeCmd("install", "--json"); err != nil {
+		t.Fatalf("root install failed: %v (%s)", err, out)
 	}
-	if _, err := os.Stat(target); err != nil {
-		t.Fatalf("non-root uninstall removed target: %v", err)
+	if !pathExists(systemTarget) {
+		t.Fatalf("root install did not create system target")
+	}
+
+	withUID(t, 1000)
+	if _, err := executeCmd("uninstall"); err == nil || !strings.Contains(err.Error(), "must run as root (use sudo)") {
+		t.Fatalf("expected non-root system uninstall error, got %v", err)
+	}
+	if !pathExists(systemTarget) {
+		t.Fatalf("non-root uninstall removed system target")
+	}
+
+	withUID(t, 0)
+	if out, err := executeCmd("uninstall"); err != nil {
+		t.Fatalf("root uninstall failed: %v (%s)", err, out)
+	}
+	if pathExists(systemTarget) {
+		t.Fatalf("root uninstall did not remove system target")
 	}
 }
 

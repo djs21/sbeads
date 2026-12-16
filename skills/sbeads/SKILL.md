@@ -26,9 +26,10 @@ Use `sbeads` when:
 # or directly:
 go build -o sbeads ./cmd/bd
 
-# Install system-wide (root required; atomic copy to /usr/local/bin/sbeads)
-sudo sbeads install            # or: sudo sbeads install --update (ELF-validated replace)
-sudo sbeads uninstall          # removes binary only; workspace data and skills stay
+# Install binary (non-root: writable $HOME PATH dir, e.g. ~/.local/bin; root/fallback: /usr/local/bin/sbeads)
+sbeads install                 # or: sbeads install --update (ELF-validated replace)
+sudo sbeads install            # force /usr/local/bin/sbeads system install
+sbeads uninstall               # removes resolved binary only; workspace data and skills stay
 
 # Initialize a workspace (idempotent; creates .sbeads/, auth.key, .gitignore, AGENTS.md hints, bundled skill)
 sbeads init

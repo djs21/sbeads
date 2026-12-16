@@ -7,12 +7,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
 
-// installTargetPath is the system-wide binary location. Tests may override it.
-var installTargetPath = "/usr/local/bin/sbeads"
+// installTargetPath overrides automatic target resolution (tests only).
+var installTargetPath = ""
+
+// systemInstallPath is the root-owned fallback binary location.
+var systemInstallPath = "/usr/local/bin/sbeads"
 
 // getuid is overridable in tests to exercise root checks without privileges.
 var getuid = os.Getuid
@@ -31,17 +35,17 @@ func NewInstallCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Install the sbeads binary to " + installTargetPath,
+		Short: "Install the sbeads binary into a writable PATH directory",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireRoot(); err != nil {
+			target := resolveInstallTarget()
+			if err := requireRootIfSystem(target); err != nil {
 				return err
 			}
 			src, err := os.Executable()
 			if err != nil {
 				return fmt.Errorf("failed to get executable path: %w", err)
 			}
-			target := installTargetPath
 			status, err := installBinary(src, target, update)
 			if err != nil {
 				return err
@@ -74,10 +78,14 @@ func NewUninstallCmd() *cobra.Command {
 		Short: "Remove the installed sbeads binary (workspace data is preserved)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireRoot(); err != nil {
+			target := resolveInstallTarget()
+			if !pathExists(target) {
+				if getuid() != 0 && target != systemInstallPath && pathExists(systemInstallPath) {
+					return fmt.Errorf("must run as root (use sudo) to uninstall %s", systemInstallPath)
+				}
+			} else if err := requireRootIfSystem(target); err != nil {
 				return err
 			}
-			target := installTargetPath
 			err := os.Remove(target)
 			existed := err == nil
 			if err != nil && !os.IsNotExist(err) {
@@ -99,12 +107,137 @@ func NewUninstallCmd() *cobra.Command {
 	return cmd
 }
 
-// requireRoot enforces the root-only contract for system binary placement.
-func requireRoot() error {
-	if getuid() != 0 {
+// requireRootIfSystem enforces root only for the system fallback target.
+func requireRootIfSystem(target string) error {
+	if target == systemInstallPath && getuid() != 0 {
 		return errors.New("must run as root (use sudo)")
 	}
 	return nil
+}
+
+// resolveInstallTarget picks a writable $HOME PATH directory for non-root
+// users, otherwise the root-owned system fallback.
+func resolveInstallTarget() string {
+	if installTargetPath != "" {
+		return installTargetPath
+	}
+	if getuid() != 0 {
+		if dir, ok := userPathDir(); ok {
+			return filepath.Join(dir, "sbeads")
+		}
+	}
+	return systemInstallPath
+}
+
+// userPathDir finds the best writable PATH directory lexically under $HOME.
+func userPathDir() (string, bool) {
+	home := os.Getenv("HOME")
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return "", false
+		}
+		home = h
+	}
+	home = filepath.Clean(home)
+	if home == "" || home == "." {
+		return "", false
+	}
+
+	seen := map[string]bool{}
+	var entries []string
+	for _, raw := range filepath.SplitList(os.Getenv("PATH")) {
+		if raw == "" || !filepath.IsAbs(raw) {
+			continue
+		}
+		dir := filepath.Clean(raw)
+		if seen[dir] || !isWithinHome(home, dir) {
+			continue
+		}
+		seen[dir] = true
+		entries = append(entries, dir)
+	}
+	if len(entries) == 0 {
+		return "", false
+	}
+
+	preferred := []string{
+		filepath.Clean(filepath.Join(home, ".local", "bin")),
+		filepath.Clean(filepath.Join(home, "bin")),
+	}
+	ordered := make([]string, 0, len(entries))
+	added := map[string]bool{}
+	for _, p := range preferred {
+		if seen[p] && !added[p] {
+			ordered = append(ordered, p)
+			added[p] = true
+		}
+	}
+	for _, dir := range entries {
+		if !added[dir] {
+			ordered = append(ordered, dir)
+			added[dir] = true
+		}
+	}
+	for _, dir := range ordered {
+		allowCreate := isPreferredPathDir(home, dir)
+		if usablePathDir(dir, allowCreate) {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
+func isWithinHome(home, dir string) bool {
+	rel, err := filepath.Rel(home, dir)
+	if err != nil {
+		return false
+	}
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return false
+	}
+	return true
+}
+
+func isPreferredPathDir(home, dir string) bool {
+	return dir == filepath.Clean(filepath.Join(home, ".local", "bin")) ||
+		dir == filepath.Clean(filepath.Join(home, "bin"))
+}
+
+func usablePathDir(dir string, allowCreate bool) bool {
+	info, err := os.Stat(dir)
+	if err != nil {
+		if !allowCreate || !os.IsNotExist(err) {
+			return false
+		}
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return false
+		}
+		info, err = os.Stat(dir)
+		if err != nil {
+			return false
+		}
+	}
+	if !info.IsDir() {
+		return false
+	}
+	return isWritableDir(dir)
+}
+
+func isWritableDir(dir string) bool {
+	f, err := os.CreateTemp(dir, ".sbeads-write-check-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
+}
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // installBinary atomically places src at target and reports the outcome.
