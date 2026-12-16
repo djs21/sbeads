@@ -17,3 +17,6 @@
 # Git worktrees
 .worktrees/
 
+# Local handoff notes
+.pi/handoff/
+
