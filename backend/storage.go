@@ -94,7 +94,7 @@ func (s *StorageImpl) CreateIssue(issue *types.Issue) error {
 			return nil
 		}
 		// If collision on unique constraint and ID is generated (has prefix), regenerate hash and retry
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") && strings.Contains(issue.ID, "-") {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") && strings.Contains(issue.ID, "-") && !strings.Contains(issue.ID, ".") {
 			idx := strings.LastIndex(issue.ID, "-")
 			prefix, hashLen := issue.ID[:idx], len(issue.ID)-idx-1
 			nextLen := types.NextRetryLength(hashLen, attempt+1)
@@ -290,32 +290,38 @@ func (s *StorageImpl) DeleteIssue(id string, cascade bool) error {
 		}
 	}
 
+	targets, err := s.hierarchyDeleteTargets(id, cascade)
+	if err != nil {
+		return err
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("beginning transaction: %w", err)
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.Exec("DELETE FROM dependencies WHERE child_id = ? OR parent_id = ?", id, id); err != nil {
-		return fmt.Errorf("deleting dependencies: %w", err)
-	}
-	if _, err := tx.Exec("DELETE FROM issue_labels WHERE issue_id = ?", id); err != nil {
-		return fmt.Errorf("deleting labels: %w", err)
-	}
-	if _, err := tx.Exec("DELETE FROM comments WHERE issue_id = ?", id); err != nil {
-		return fmt.Errorf("deleting comments: %w", err)
-	}
-
-	res, err := tx.Exec("DELETE FROM issues WHERE id = ?", id)
-	if err != nil {
-		return fmt.Errorf("deleting issue: %w", err)
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("checking rows affected: %w", err)
-	}
-	if rowsAffected == 0 {
-		return fmt.Errorf("issue not found: %s", id)
+	for _, target := range targets {
+		if _, err := tx.Exec("DELETE FROM dependencies WHERE child_id = ? OR parent_id = ?", target, target); err != nil {
+			return fmt.Errorf("deleting dependencies: %w", err)
+		}
+		if _, err := tx.Exec("DELETE FROM issue_labels WHERE issue_id = ?", target); err != nil {
+			return fmt.Errorf("deleting labels: %w", err)
+		}
+		if _, err := tx.Exec("DELETE FROM comments WHERE issue_id = ?", target); err != nil {
+			return fmt.Errorf("deleting comments: %w", err)
+		}
+		res, err := tx.Exec("DELETE FROM issues WHERE id = ?", target)
+		if err != nil {
+			return fmt.Errorf("deleting issue: %w", err)
+		}
+		rowsAffected, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("checking rows affected: %w", err)
+		}
+		if rowsAffected == 0 {
+			return fmt.Errorf("issue not found: %s", target)
+		}
 	}
 
 	return tx.Commit()

@@ -14,13 +14,13 @@
 | Sync | `export` / `import` over `.sbeads/issues.jsonl` | Dolt remotes / federation / tracker integrations |
 | Binary | Single static Go binary, `CGO_ENABLED=0` | Go binary + external Dolt dependency |
 | Priority | `P0` (critical) … `P4` (backlog), default `P2` | Same `P0`–`P4` scale, default `P2` |
-| IDs | `<prefix>-<hash>` with adaptive hash length (3→8 chars) | Adaptive hash IDs (3→8 chars) |
+| IDs | `<prefix>-<hash>` with adaptive hash length (3→8 chars); hierarchical children `<parent>.<n>` (max depth 3) | Adaptive hash IDs (3→8 chars) plus hierarchical child IDs |
 | Schema | Versioned migrations with skew guard | Schema v45+, `BD_IGNORE_SCHEMA_SKEW` guard |
 | Agent surface | Bundled skill, `prime`, issue-tracking CLI | Bundled skill, `prime`, MCP server, `bd serve` |
 
-**Compatible concepts:** issue lifecycle (`open`/`claimed`/`blocked`/`closed`), dependency edges, labels, comments, project memories, `prime`, `doctor`, `init`, and JSON output.
+**Compatible concepts:** issue lifecycle (`open`/`claimed`/`blocked`/`closed`), dependency edges, hierarchical child IDs (`<parent>.<n>`), labels, comments, project memories, `prime`, `doctor`, `init`, and JSON output.
 
-**Non-goals:** MCP server, HTTP server (`serve`), Dolt storage, formulas/gates, hierarchical child IDs (`<prefix>-<hash>.1`), external tracker sync, and federation. `sbeads` stays small and dependency-light on purpose.
+**Non-goals:** MCP server, HTTP server (`serve`), Dolt storage, formulas/gates, external tracker sync, and federation. `sbeads` stays small and dependency-light on purpose.
 
 ---
 
@@ -57,7 +57,8 @@ sbeads/
 - **Ancestor Discovery (repository-scoped)**: When executed from a nested subdirectory of a git repository, `sbeads` searches upwards only as far as the git root, resolving to `<foundDir>/sbeads.db`. A `.sbeads/` directory above the git root is never used, and outside a git repository the search is limited to the current working directory. From a git worktree, the search covers the worktree itself and then falls back to the shared `.sbeads/` at the main working tree root, so every worktree of a repository sees one database.
 - **WAL Mode (`_journal_mode=WAL&_busy_timeout=5000`)**: Connections open SQLite with Write-Ahead Logging and a 5,000ms busy timeout enabled. This allows concurrent readers, non-blocking reads while writes occur, and graceful lock acquisition, making it robust for concurrent agent swarms and subagents.
 - **Versioned Schema & Skew Guard**: Schema changes run through numbered migrations tracked in `schema_meta` and `schema_migrations`. The current schema version is `2`. Opening a database created by a newer binary fails fast with a clear message; pass `--ignore-schema-skew` (or set `SBEADS_IGNORE_SCHEMA_SKEW=1`) to override.
-- **Adaptive Hash IDs**: New IDs use a short hash whose length grows with database size — 3 characters under 500 issues, then 4/5/6/7/8 at 500 / 10k / 200k / 4M / 80M issues. Collision retries step the hash length up. Existing IDs stay resolvable unchanged.
+- **Adaptive Hash IDs**: New root IDs use a short hash whose length grows with database size — 3 characters under 500 issues, then 4/5/6/7/8 at 500 / 10k / 200k / 4M / 80M issues. Collision retries step the hash length up. Existing IDs stay resolvable unchanged.
+- **Hierarchical Child IDs**: `create --parent <issue-id>` allocates `<parent>.<n>` (`.1`, `.2`, ...) up to three levels below a root (`<root>.1.1.1`). Hierarchy is derived from the ID, non-blocking, independent of dependency edges, and needs no schema or JSONL format change; `--parent` cannot be combined with `--prefix`.
 - **Row Integrity**: Every issue row is signed with HMAC-SHA256 using `.sbeads/auth.key` (mode `0600`). Out-of-band edits to SQLite are rejected on read, and `sbeads doctor` verifies and (with `--fix`) signs legacy rows.
 
 ### Data Schema
@@ -65,7 +66,7 @@ sbeads/
 #### `issues`
 | Field | SQLite Type | Description |
 |---|---|---|
-| `id` | `TEXT PRIMARY KEY` | Unique ID in the format `<prefix>-<hash>` (adaptive 3–8 character Base36 hash; default prefix auto-detected from active git repository, persisted at `init`, or overridden by `--prefix`) |
+| `id` | `TEXT PRIMARY KEY` | Unique ID: root `<prefix>-<hash>` (adaptive 3–8 character Base36 hash; default prefix auto-detected from active git repository, persisted at `init`, or overridden by `--prefix`) or hierarchical child `<parent>.<n>` (max depth 3) |
 | `title` | `TEXT NOT NULL` | Short title or summary of the task |
 | `issue_type` | `TEXT NOT NULL` | Type classification (e.g. `bug`, `feature`, `task`) |
 | `priority` | `INTEGER NOT NULL` | Priority level `0..4` (`0` = P0 critical … `4` = P4 backlog; default `2`; lower value = more urgent) |
@@ -221,7 +222,8 @@ sbeads create [flags] [title]
 - `--json`: Output the created issue as JSON.
 - `-d`, `--description <string>`: Detailed issue description or specification.
 - `-b`, `--blocked <0|1>`: Explicit blocked flag (`0` = unblocked, `1` = blocked). Default: `0`.
-- `--prefix <string>`: Custom issue ID prefix (defaults to active git project name, SBEADS_PREFIX, persisted `init` prefix, or `sbeads`).
+- `--prefix <string>`: Custom issue ID prefix (defaults to active git project name, SBEADS_PREFIX, persisted `init` prefix, or `sbeads`). Cannot be combined with `--parent`.
+- `--parent <issue-id>`: Create a non-blocking hierarchical child with ID `<parent>.<n>` (max depth 3 below root). The parent must exist; sibling suffix allocation counts direct children only.
 - `-h`, `--help`: Help for create command.
 
 **Positional Shorthand:**
@@ -247,6 +249,9 @@ sbeads create "Deploy to staging" -b 1
 
 # Creating an issue with custom project prefix
 sbeads create "Design storage engine" --prefix godzilla
+
+# Creating a hierarchical child (ID becomes <parent-id>.1, .2, ...)
+sbeads create "Write parser" --parent sbeads-k7a
 ```
 
 **Output:**
@@ -299,7 +304,7 @@ sbeads list [flags]
 - `-a`, `--all`: Show all issues (including closed).
 - `-b`, `--blocked`: Show only blocked issues (explicitly blocked or waiting on unclosed parent dependencies).
 - `-c`, `--closed`: Show only closed issues.
-- `-t`, `--tree`: Show hierarchical tree view (child tasks are indented 2 spaces under their parents/epics).
+- `-t`, `--tree`: Show hierarchical tree view: issues nest under their hierarchical parent regardless of issue type; issues without a hierarchical parent still nest under a dependency-linked epic. Children of filtered-out parents appear as roots.
 - `--json`: Output in machine-readable JSON format.
 - `-h`, `--help`: Help for list command.
 
@@ -339,8 +344,8 @@ sbeads-b8x [BLOCKED] (P1/task) Deploy authentication service
 **Output (Tree `--tree`):**
 ```
 sbeads-3qt [OPEN] [EPIC] (P1/epic) Epic: Status Badges, Observability, and Coordination Lifecycle
-  sbeads-k7a [OPEN] (P2/bug) Fix database reconnection timeout
-  sbeads-b8x [BLOCKED] (P1/task) Deploy authentication service
+  ├── sbeads-k7a [OPEN] (P2/bug) Fix database reconnection timeout
+  └── sbeads-b8x [BLOCKED] (P1/task) Deploy authentication service
 ```
 
 ---
@@ -442,7 +447,7 @@ Closed issue: sbeads-k7a (Fix database reconnection timeout)
 ---
 
 ### 7. `show`
-Displays full details, computed lifecycle status, agent metadata, and bidirectional dependency relationships (`Blocked by:` and `Blocks:`) for a specific issue.
+Displays full details, computed lifecycle status, agent metadata, hierarchy metadata (`Parent:` and `Children:` when present), and bidirectional dependency relationships (`Blocked by:` and `Blocks:`) for a specific issue.
 
 ```bash
 sbeads show [flags] [issue-id]
@@ -459,11 +464,14 @@ sbeads show sbeads-k7a
 **Output:**
 ```
 Issue: sbeads-k7a
+Parent: sbeads-3qt
 Title: Fix database reconnection timeout
 Type: bug
 Priority: 2
 Labels: bug, backend
 Comments: 1
+Children:
+  sbeads-k7a.1
 Status: OPEN [O]
 Agent: @worker-1
 Description: Tokens must be immediately invalidated in SQLite cache upon logout
@@ -563,13 +571,14 @@ sbeads del [issue-id]
 
 **Options & Flags:**
 - `--id <string>`: Issue ID to delete (required if positional ID omitted).
-- `-f`, `--force`: Force delete and cascade remove all related dependency edges.
+- `-f`, `--force`: Force delete and cascade remove related dependency edges and all hierarchical descendants.
 - `-c`, `--cascade`: Alias for `--force`.
 - `-h`, `--help`: Help for delete command.
 
 **Validation & Safety Guards:**
 - Refuses deletion if active issues depend on this issue (`cannot delete issue <id>: X issues depend on it`), preventing broken dependency graphs.
-- To override safety guards and clear dependencies automatically, pass `--force` or `-f`.
+- Refuses deletion if the issue has hierarchical children (`cannot delete issue <id>: N hierarchical children exist`), preventing orphaned child IDs.
+- To override safety guards and clear dependency edges plus recursively delete hierarchical descendants (with their labels and comments), pass `--force` or `-f`. Leaf deletes are unaffected.
 
 **Examples:**
 ```bash
@@ -714,13 +723,13 @@ sbeads comments <issue-id> [--json]
 ---
 
 ### 21. `doctor`
-Checks workspace health and exits non-zero when a failure is found: `auth.key` permissions, HMAC signatures, schema version/skew, orphan dependencies, `.sbeads/issues.jsonl` drift, and bundled skill sync status.
+Checks workspace health and exits non-zero when a failure is found: `auth.key` permissions, HMAC signatures, schema version/skew, orphan dependencies, orphaned or malformed hierarchical IDs, `.sbeads/issues.jsonl` drift, and bundled skill sync status.
 
 ```bash
 sbeads doctor [--fix] [--json]
 ```
 
-Safe repairs with `--fix`: sign legacy unsigned rows, enforce `auth.key` mode `0600`, and rewrite a drifted JSONL export.
+Safe repairs with `--fix`: sign legacy unsigned rows, enforce `auth.key` mode `0600`, and rewrite a drifted JSONL export. `--fix` does not invent missing hierarchy parents or rewrite IDs.
 
 ---
 
@@ -747,7 +756,7 @@ sbeads uninstall [--json]
 
 ### JSON Output
 
-All mutating and query commands accept `--json` for machine-readable output with consistent issue fields (`id`, `title`, `issue_type`, `priority`, `status`, `labels`, `comment_count`, timestamps). List and ready commands return arrays; single-issue commands return objects. `install`/`uninstall` return `{status, target, version}`; `init`, `doctor`, `prime`, and `skill` return their own structured objects.
+All mutating and query commands accept `--json` for machine-readable output with consistent issue fields (`id`, optional `parent_id`, `title`, `issue_type`, `priority`, `status`, `labels`, `comment_count`, timestamps). List and ready commands return arrays; single-issue commands return objects. `install`/`uninstall` return `{status, target, version}`; `init`, `doctor`, `prime`, and `skill` return their own structured objects.
 
 ---
 

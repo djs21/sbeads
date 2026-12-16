@@ -151,6 +151,13 @@ func NewListCmd() *cobra.Command {
 			childrenMap := make(map[string][]*types.Issue)
 			hasParentInTree := make(map[string]bool)
 			for _, iss := range filteredList {
+				if pID, ok := types.ParentID(iss.ID); ok {
+					if _, exists := filteredMap[pID]; exists {
+						childrenMap[pID] = append(childrenMap[pID], iss)
+						hasParentInTree[iss.ID] = true
+					}
+					continue
+				}
 				for _, pID := range parentsMap[iss.ID] {
 					p, ok := filteredMap[pID]
 					if ok && strings.EqualFold(p.IssueType, "epic") {

@@ -13,6 +13,7 @@ import (
 // issueJSON is the shared machine-readable issue representation used by all commands.
 type issueJSON struct {
 	ID           string       `json:"id"`
+	ParentID     string       `json:"parent_id,omitempty"`
 	Title        string       `json:"title"`
 	IssueType    string       `json:"issue_type"`
 	Priority     int          `json:"priority"`
@@ -71,8 +72,13 @@ func issueToJSON(issue *types.Issue, status domain.Status) *issueJSON {
 	if issue == nil {
 		return nil
 	}
+	parentID := ""
+	if p, ok := types.ParentID(issue.ID); ok {
+		parentID = p
+	}
 	return &issueJSON{
 		ID:          issue.ID,
+		ParentID:    parentID,
 		Title:       issue.Title,
 		IssueType:   issue.IssueType,
 		Priority:    issue.Priority,

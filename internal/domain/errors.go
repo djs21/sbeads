@@ -19,3 +19,10 @@ var (
 	ErrDependencyExists   = errors.New("dependency already exists")
 	ErrDependencyNotFound = errors.New("dependency not found")
 )
+
+var (
+	// Hierarchy errors
+	ErrMaxHierarchyDepth = errors.New("maximum hierarchy depth exceeded")
+	ErrParentNotFound    = errors.New("parent issue not found")
+	ErrParentPrefix      = errors.New("cannot combine --parent with --prefix")
+)

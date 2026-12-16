@@ -9,12 +9,13 @@ Business logic, issue lifecycle transitions, dependency graph resolution, and do
 - `ServiceDomain`, `IssueDomain`, and `DependencyDomain` services
 - Status computation rules (`CLOSED`, `BLOCKED`, `CLAIMED`, `OPEN`)
 - Issue claim and unclaim validation
-- Issue deletion safety validation and cascade handling
+- Issue deletion safety validation and cascade handling (dependency edges and hierarchical descendants)
+- Hierarchical child creation (`CreateWithParent`) with parent existence, max depth 3, and non-blocking semantics
 - Project prefix resolution and sanitization (`DetectProjectPrefix`, `CleanPrefix`)
 - Git repository root discovery (`FindGitRoot`) and main working tree resolution for worktrees (`MainWorktreeRoot`), shared by prefix resolution, `.gitignore` protection, `AGENTS.md` onboarding, and CLI database discovery
 - Dependency cycle detection and blocking rules
 - Issue priority validation (`0..4`, default `2`, `ErrInvalidPriority`)
-- Domain errors (`ErrIssueNotFound`, `ErrInvalidPriority`, `ErrCircularDependency`, `ErrSelfDependency`, `ErrParentNotClosed`, `ErrIssueAlreadyClaimed`, `ErrIssueAlreadyClosed`)
+- Domain errors (`ErrIssueNotFound`, `ErrInvalidPriority`, `ErrCircularDependency`, `ErrSelfDependency`, `ErrParentNotClosed`, `ErrIssueAlreadyClaimed`, `ErrIssueAlreadyClosed`, `ErrMaxHierarchyDepth`, `ErrParentNotFound`, `ErrParentPrefix`)
 
 ## Local Contracts
 
@@ -26,9 +27,10 @@ Business logic, issue lifecycle transitions, dependency graph resolution, and do
 - Direct circular dependencies and transitive cycles are rejected on creation
 - Issues cannot depend on themselves (`ErrSelfDependency`)
 - Issues must exist in storage before dependencies can be created
-- Deleting an issue with active dependents requires explicit cascade
+- Deleting an issue with active dependents requires explicit cascade; deleting an issue with hierarchical children also requires cascade, which removes all descendants
 - Project prefix resolves to active git root directory name or fallback "sbeads"
 - Issue creation sizes the hash length from `Storage.CountIssues()` via `types.HashLengthForCount`
+- `CreateWithParent` requires an existing parent, rejects parents at depth 3 with `ErrMaxHierarchyDepth`, delegates `<parent>.<n>` allocation to storage, and never inserts a dependency edge; `--parent` with `--prefix` fails with `ErrParentPrefix`
 - Priorities must be within `types.PriorityMin..PriorityMax` (`0..4`) on create and update
 
 ## Work Guidance

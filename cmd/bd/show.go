@@ -69,6 +69,9 @@ func NewShowCmd() *cobra.Command {
 
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "Issue: %s\n", issue.ID)
+			if parentID, ok := types.ParentID(issue.ID); ok {
+				fmt.Fprintf(out, "Parent: %s\n", parentID)
+			}
 			fmt.Fprintf(out, "Title: %s\n", issue.Title)
 			fmt.Fprintf(out, "Type: %s\n", issue.IssueType)
 			fmt.Fprintf(out, "Priority: %d\n", issue.Priority)
@@ -86,6 +89,13 @@ func NewShowCmd() *cobra.Command {
 			}
 			fmt.Fprintf(out, "Description: %s\n", issue.Description)
 			fmt.Fprintf(out, "Comments: %d\n", commentCount)
+
+			if children, cerr := appCtx.Storage.DirectChildIDs(issue.ID); cerr == nil && len(children) > 0 {
+				fmt.Fprintln(out, "Children:")
+				for _, childID := range children {
+					fmt.Fprintf(out, "  %s\n", childID)
+				}
+			}
 
 			if len(unclosedBlockers) > 0 {
 				fmt.Fprintln(out, "Blocked by:")

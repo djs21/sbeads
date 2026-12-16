@@ -102,7 +102,7 @@ Values outside `0..4` are rejected on create/update (`priority must be between 0
 ### Core Invariants
 1. **Always Prime First**: Run `sbeads prime` at session start to load counts, top ready work, and project memories.
 2. **Always Claim Before Execution**: Run `sbeads claim <id> --agent <agent-id>` before modifying code or performing work. If claiming fails, do not proceed.
-3. **Context Inspection via Trees**: Run `sbeads list --tree` to understand parent epics and child subtask relationships.
+3. **Context Inspection via Trees**: Run `sbeads list --tree` to understand hierarchical parent/child relationships (derived from `<parent>.<n>` IDs) and legacy epic dependencies.
 4. **Unclaim on Abort or Failure**: Run `sbeads unclaim <id>` so another agent or master can reassign the work.
 5. **Atomic Completion**: Only run `sbeads close <id>` after tests, linting, or verification pass.
 6. **Dependencies Block Ready State**: When Task B depends on Task A (`dep add <TaskB> <TaskA>`), Task B will not appear in `sbeads ready` until Task A is closed.
@@ -129,6 +129,10 @@ sbeads create \
 # Custom project prefix (default auto-detects from git root or SBEADS_PREFIX)
 sbeads create "Build core engine" --prefix godzilla
 
+# Hierarchical child: ID becomes <parent-id>.1, .2, ... (max depth 3, non-blocking)
+sbeads create -t "Parse config" --parent "$ROOT_ID"
+# Note: --parent cannot be combined with --prefix
+
 # Capture the generated Issue ID
 ISSUE_ID=$(sbeads create "Draft API specification" --json | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 ```
@@ -146,7 +150,7 @@ FIRST_READY=$(sbeads ready | awk '{print $1}' | head -n 1)
 
 ### 3. Inspecting Project Hierarchy & Lists
 ```bash
-sbeads list --tree          # hierarchical dependency tree
+sbeads list --tree          # hierarchical tree (ID parent first, legacy epic deps fallback)
 sbeads list                 # all open (unclosed) issues
 sbeads list -a              # include closed
 sbeads list --blocked       # only blocked
@@ -171,6 +175,7 @@ sbeads unclaim --issue-id "$ISSUE_ID"
 ```bash
 sbeads show "$ISSUE_ID"
 # Issue: sbeads-k7a
+# Parent: sbeads-3qt          (only for hierarchical children)
 # Title: Draft API specification
 # Type: task
 # Priority: 2
@@ -179,6 +184,8 @@ sbeads show "$ISSUE_ID"
 # Agent: @worker-agent
 # Description: ...
 # Comments: 1
+# Children:                   (only when direct hierarchical children exist)
+#   sbeads-k7a.1
 # Blocked by:
 #   sbeads-3qt: Epic: Coordination Architecture
 # Blocks:
@@ -200,8 +207,9 @@ sbeads close "$ISSUE_ID"
 ### 9. Deleting Issues (del / rm)
 ```bash
 sbeads delete "$ISSUE_ID"
-sbeads delete -f "$ISSUE_ID"    # cascade clear dependency edges
+sbeads delete -f "$ISSUE_ID"    # cascade clear dependency edges and delete hierarchical descendants
 ```
+Deleting an issue with hierarchical children is refused without `-f`; forced deletion recursively removes all descendants plus their labels/comments/dependency edges.
 
 ### 10. Labels, Comments, Memories
 ```bash
@@ -223,30 +231,30 @@ sbeads forget workflow
 sbeads prime                      # session briefing: counts, top ready, memories, hints
 sbeads prime --json --limit 5
 
-sbeads doctor                     # health checks; exits non-zero on failures
-sbeads doctor --fix               # sign legacy rows, fix auth.key perms, rewrite drifted export
+sbeads doctor                     # health checks incl. orphan/malformed hierarchy; exits non-zero on failures
+sbeads doctor --fix               # sign legacy rows, fix auth.key perms, rewrite drifted export (never invents parents)
 
 sbeads skill status               # bundled skill state (~/.agents/skills/sbeads)
 sbeads skill install [--force]    # sync bundled skill; preserves user-modified copies unless --force
 ```
 
 ### 12. JSON Output
-Most commands accept `--json` for machine-readable output (`create`, `update`, `list`, `ready`, `show`, `claim`, `unclaim`, `close`, `reopen`, `block`, `unblock`, `assign`, `delete`, `dep`, `export`, `import`, `prime`, `remember`, `recall`, `forget`, `label`, `comment`, `comments`, `doctor`, `skill`). List/ready commands return arrays; single-issue commands return objects.
+Most commands accept `--json` for machine-readable output (`create`, `update`, `list`, `ready`, `show`, `claim`, `unclaim`, `close`, `reopen`, `block`, `unblock`, `assign`, `delete`, `dep`, `export`, `import`, `prime`, `remember`, `recall`, `forget`, `label`, `comment`, `comments`, `doctor`, `skill`). List/ready commands return arrays; single-issue commands return objects; hierarchical children include optional `parent_id`.
 
 ---
 
 ## Output Parsing Patterns
 
 ### Extracting Issue IDs
-Issue IDs follow `<prefix>-<hash>` where the hash length adapts to database size (3 chars under 500 issues, growing up to 8). Prefix lookup is supported: query exact ID `sbeads-abc` or short hash `abc`.
+Root issue IDs follow `<prefix>-<hash>` where the hash length adapts to database size (3 chars under 500 issues, growing up to 8). Hierarchical children append numeric dot segments `<parent>.<n>` up to 3 levels deep (for example `sbeads-abc.1.2`). Prefix lookup is supported: query exact ID `sbeads-abc` or short hash `abc`.
 
 ```regex
-[a-z0-9_-]+-[0-9a-z]{3,8}
+[a-z0-9_-]+-[0-9a-z]{3,8}(\.[1-9][0-9]*)*
 ```
 
 - From `sbeads create`:
   ```bash
-  ID=$(echo "$OUTPUT" | sed -n 's/.*Created issue: \([a-z0-9-]*\).*/\1/p')
+  ID=$(echo "$OUTPUT" | sed -n 's/.*Created issue: \([a-z0-9.-]*\).*/\1/p')
   ```
 
 - From `sbeads ready`:
@@ -300,6 +308,10 @@ sbeads dep add "$VERIFY" "$TASK_B"
 | `dependency already exists` | Edge already exists | Safe to ignore; relationship is already established. |
 | `--title is required` | Missing title | Provide `--title "<text>"` or positional title. |
 | `priority must be between 0 and 4` | Out-of-range priority | Use `0..4` (`P0` critical … `P4` backlog). |
+| `maximum hierarchy depth exceeded` | Creating a child below depth 3 | Maximum hierarchy is `<root>.1.1.1`; start a new root issue instead. |
+| `parent issue not found` | `--parent` target does not exist | Use an existing issue ID or create the parent first. |
+| `cannot combine --parent with --prefix` | Both flags passed to `create` | Pass only `--parent`: the child inherits the parent ID namespace. |
+| `N hierarchical children exist` | Deleting a hierarchy parent without force | Use `sbeads delete -f <id>` to cascade descendants, or delete children first. |
 | `schema version ... newer than supported` | Database created by newer binary | Upgrade `sbeads`, or pass `--ignore-schema-skew` / `SBEADS_IGNORE_SCHEMA_SKEW=1` if safe. |
 | `tamper detected` | Out-of-band SQLite edit broke HMAC | Do not modify SQLite directly; run `sbeads doctor` and use CLI mutations. |
 
@@ -311,4 +323,4 @@ sbeads dep add "$VERIFY" "$TASK_B"
 2. **Check-Then-Claim Is Atomic in Storage**: `sbeads claim` updates claim/blocked flags within a transaction. Exit code 0 means exclusive ownership.
 3. **Abort Hygiene**: Release work immediately with `sbeads unclaim <id>` on failure or handoff.
 4. **Never Edit SQLite Directly**: Rows are HMAC-SHA256 signed with `.sbeads/auth.key` (mode `0600`). Use CLI mutations and `export`/`import` JSONL for Git sync.
-5. **Sync with Git**: `sbeads export` / `sbeads import` move issues, dependencies, and memories through `.sbeads/issues.jsonl`; `sbeads doctor` reports drift.
+5. **Sync with Git**: `sbeads export` / `sbeads import` move issues (including hierarchical IDs), dependencies, and memories through `.sbeads/issues.jsonl`; `sbeads doctor` reports drift and orphaned/malformed hierarchy IDs.

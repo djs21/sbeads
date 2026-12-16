@@ -9,7 +9,7 @@ SQLite persistence engine and database operations for sbeads.
 - Storage interface definitions (`Storage`) and SQLite implementation (`StorageImpl`)
 - Versioned schema migrations (`storage_migrate.go`), table creation, and indices
 - SQLite connection lifecycle, WAL configuration, and busy timeouts
-- Issue CRUD, dependency persistence, transactional deletion (with cascade), and query execution
+- Issue CRUD, dependency persistence, hierarchical child allocation/audit (`storage_hierarchy.go`), transactional deletion (with cascade), and query execution
 - Project memories (`storage_memory.go`), labels (`storage_label.go`), comments (`storage_comment.go`), integrity audit/fix (`storage_audit.go`), and JSONL sync including memory records (`storage_sync.go`)
 
 ## Local Contracts
@@ -23,10 +23,11 @@ SQLite persistence engine and database operations for sbeads.
 - Schema is managed by an ordered migration runner (`KnownSchemaVersion = 2`): baseline v1 covers existing tables/indices/columns; v2 adds `memories`, `issue_labels`, `comments`; `schema_meta` stores `schema_version`, active `prefix`, and `skill_sync_hash`; `schema_migrations` records applied versions
 - Opening a database whose `schema_version` exceeds the binary's known version fails with an actionable error unless `Options.IgnoreSchemaSkew` is set (from `--ignore-schema-skew` or `SBEADS_IGNORE_SCHEMA_SKEW=1`), which proceeds with a stderr warning
 - Issue listings and dependency queries sort `priority ASC, created_at ASC, id ASC` (lower priority number = more urgent)
-- ID collision retry steps the hash length up (`NextRetryLength`) while preserving the prefix; new IDs size hash length by issue count
+- Root ID collision retry steps the hash length up (`NextRetryLength`) while preserving the prefix; new root IDs size hash length by issue count. Child IDs use `<parent>.<n>` and retry the next direct-child suffix on collision; hierarchy is derived from the ID with max depth 3 and never creates dependency edges
 - `memories` stores key/value facts; `issue_labels` and `comments` cascade-delete with their issue
-- JSONL export emits issues, dependencies, and `record_type: "memory"` records; import skips unknown record types safely
-- Integrity audit API (`VerifyAllIssueSignatures`, `FixSignatures`, `OrphanDependencies`, `AuthKeyInfo`, `SchemaVersion`, `KnownVersion`, `CountIssues`) backs `sbeads doctor`
+- Deleting an issue with hierarchical children is refused unless cascade is true; cascade atomically removes all descendants plus their dependency rows, labels, and comments
+- JSONL export emits issues, dependencies, and `record_type: "memory"` records; import skips unknown record types safely; full hierarchical IDs round-trip with no format change and no schema version bump
+- Integrity audit API (`VerifyAllIssueSignatures`, `FixSignatures`, `OrphanDependencies`, `HierarchyIssues`, `AuthKeyInfo`, `SchemaVersion`, `KnownVersion`, `CountIssues`) backs `sbeads doctor`
 
 ## Work Guidance
 

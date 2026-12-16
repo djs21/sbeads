@@ -45,7 +45,7 @@ func NewDeleteCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVar(&id, "id", "", "Issue ID")
-	flags.BoolVarP(&cascade, "force", "f", false, "Force delete and cascade remove all dependencies")
+	flags.BoolVarP(&cascade, "force", "f", false, "Force delete and cascade remove dependencies and hierarchical descendants")
 	flags.BoolVarP(&cascade, "cascade", "c", false, "Cascade remove all dependencies")
 	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 

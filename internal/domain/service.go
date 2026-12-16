@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"fmt"
+
 	"sbeads/backend"
 	"sbeads/internal/types"
 )
@@ -111,4 +113,37 @@ func (s *ServiceDomain) RemoveDependency(childID, parentID string) error {
 // Update updates an issue with new field values
 func (s *ServiceDomain) Update(id string, title, issueType, description *string, priority, blocked *int) (*types.Issue, error) {
 	return s.issue.UpdateIssue(id, title, issueType, description, priority, blocked)
+}
+
+// CreateWithParent creates a hierarchical child under an existing parent issue.
+func (s *ServiceDomain) CreateWithParent(parentID, title, issueType string, priority int, description string, blocked int) (*types.Issue, error) {
+	parent, err := s.storage.GetIssue(parentID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrParentNotFound, parentID)
+	}
+	if types.IsMalformedHierarchyID(parent.ID) {
+		return nil, ErrMaxHierarchyDepth
+	}
+	if types.HierarchyDepth(parent.ID) >= types.MaxHierarchyDepth {
+		return nil, ErrMaxHierarchyDepth
+	}
+	if title == "" {
+		return nil, ErrEmptyTitle
+	}
+	if priority < types.PriorityMin || priority > types.PriorityMax {
+		return nil, ErrInvalidPriority
+	}
+	issue := &types.Issue{
+		Title:       title,
+		IssueType:   issueType,
+		Priority:    priority,
+		Description: description,
+		IsBlocked:   blocked,
+		IsClosed:    0,
+		IsClaimed:   0,
+	}
+	if err := s.storage.CreateChildIssue(parent.ID, issue); err != nil {
+		return nil, err
+	}
+	return issue, nil
 }

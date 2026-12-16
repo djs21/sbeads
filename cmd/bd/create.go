@@ -18,6 +18,7 @@ func NewCreateCmd() *cobra.Command {
 		description string
 		blocked     int
 		prefix      string
+		parentID    string
 		labels      []string
 		jsonFlag    bool
 	)
@@ -39,6 +40,30 @@ func NewCreateCmd() *cobra.Command {
 			appCtx := GetAppContext(cmd.Context())
 			if appCtx == nil || appCtx.Service == nil {
 				return errors.New("service domain unavailable in context")
+			}
+
+			if parentID != "" && prefix != "" {
+				return domain.ErrParentPrefix
+			}
+			if parentID != "" {
+				issue, err := appCtx.Service.CreateWithParent(parentID, title, issueType, priority, description, blocked)
+				if err != nil {
+					return fmt.Errorf("creating issue: %w", err)
+				}
+				for _, label := range labels {
+					if err := appCtx.Storage.AddLabel(issue.ID, label); err != nil {
+						return fmt.Errorf("adding label: %w", err)
+					}
+				}
+				if jsonFlag {
+					item := issueToJSON(issue, domain.StatusOpen)
+					if len(labels) > 0 {
+						item.Labels = labels
+					}
+					return writeJSON(cmd, item)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "Created issue: %s (%s)\n", issue.ID, issue.Title)
+				return nil
 			}
 
 			// Prefix resolution order:
@@ -90,6 +115,7 @@ func NewCreateCmd() *cobra.Command {
 	flags.StringVarP(&issueType, "type", "y", "task", "Issue type (alias)")
 	flags.IntVarP(&blocked, "blocked", "b", 0, "Is blocked (0 or 1)")
 	flags.StringVar(&prefix, "prefix", "", "Custom issue ID prefix (defaults to active project name)")
+	flags.StringVar(&parentID, "parent", "", "Create a hierarchical child under this parent issue ID")
 	flags.StringArrayVar(&labels, "label", nil, "Label to attach (repeatable)")
 	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 

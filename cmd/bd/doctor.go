@@ -133,7 +133,24 @@ func NewDoctorCmd() *cobra.Command {
 			}
 			checks = append(checks, orphanCheck)
 
-			// 5. JSONL export drift
+			// 5. Hierarchy integrity
+			hierarchyCheck := doctorCheck{Name: "hierarchy", Status: "ok", Details: "hierarchy intact"}
+			hAudit, herr := appCtx.Storage.HierarchyIssues()
+			if herr != nil {
+				hierarchyCheck.Status, hierarchyCheck.Details = "fail", herr.Error()
+			} else if len(hAudit.Malformed) > 0 || len(hAudit.Orphans) > 0 {
+				hierarchyCheck.Status = "fail"
+				hierarchyCheck.Details = fmt.Sprintf("%d malformed, %d orphan(s)", len(hAudit.Malformed), len(hAudit.Orphans))
+				for _, id := range hAudit.Malformed {
+					hierarchyCheck.Items = append(hierarchyCheck.Items, id+" (malformed)")
+				}
+				for _, id := range hAudit.Orphans {
+					hierarchyCheck.Items = append(hierarchyCheck.Items, id+" (orphan)")
+				}
+			}
+			checks = append(checks, hierarchyCheck)
+
+			// 6. JSONL export drift
 			jsonlCheck := doctorCheck{Name: "jsonl_export", Status: "ok"}
 			jsonlPath := filepath.Join(dbDir, "issues.jsonl")
 			if _, statErr := os.Stat(jsonlPath); os.IsNotExist(statErr) {
@@ -164,7 +181,7 @@ func NewDoctorCmd() *cobra.Command {
 			}
 			checks = append(checks, jsonlCheck)
 
-			// 6. Skill sync status
+			// 7. Skill sync status
 			skillCheck := doctorCheck{Name: "skill_sync", Status: "ok"}
 			state, _, ierr := skill.Inspect()
 			if ierr != nil {
@@ -220,7 +237,7 @@ func NewDoctorCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&fix, "fix", false, "Repair safe issues (sign legacy rows, fix auth.key perms, rewrite drifted export)")
+	cmd.Flags().BoolVar(&fix, "fix", false, "Repair safe issues (sign legacy rows, fix auth.key perms, rewrite drifted export; never invents parents)")
 	cmd.Flags().BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 	return cmd
 }
