@@ -8,12 +8,14 @@ Private package encapsulation boundary housing domain logic and shared types for
 
 - Core business logic and domain modeling in `internal/domain`
 - Shared data structures, constants, and ID generation in `internal/types`
+- Bundled skill discovery and lazy sync in `internal/skill`
 
 ## Local Contracts
 
 - Internal packages are strictly isolated to the sbeads module and cannot be imported by external Go projects
 - Package `internal/types` holds pure data models without business logic or external dependencies
 - Package `internal/domain` orchestrates business logic and graph operations using `backend.Storage`
+- Package `internal/skill` owns skill install state detection and sync (`SkillsRoot()` honors `SBEADS_SKILLS_DIR` for tests); it never runs implicitly outside `init`/`skill` commands
 
 ## Work Guidance
 

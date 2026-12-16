@@ -11,7 +11,10 @@ import (
 )
 
 func NewShowCmd() *cobra.Command {
-	var id string
+	var (
+		id       string
+		jsonFlag bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "show [issue-id]",
@@ -41,15 +44,28 @@ func NewShowCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("fetching dependencies: %w", err)
 			}
-
 			var unclosedBlockers []types.Issue
 			for _, b := range edges.Blockers {
 				if b.IsClosed == 0 {
 					unclosedBlockers = append(unclosedBlockers, b)
 				}
 			}
-
 			status := domain.ComputeStatus(issue, len(unclosedBlockers) > 0)
+			labels, _ := appCtx.Storage.GetLabels(issue.ID)
+			commentCount, _ := appCtx.Storage.CountComments(issue.ID)
+
+			if jsonFlag {
+				item := issueToJSON(issue, status)
+				item.Labels = labels
+				item.CommentCount = commentCount
+				for i := range unclosedBlockers {
+					item.Blockers = append(item.Blockers, issueToJSON(&unclosedBlockers[i], domain.StatusBlocked))
+				}
+				for i := range edges.Dependents {
+					item.Dependents = append(item.Dependents, issueToJSON(&edges.Dependents[i], domain.StatusOpen))
+				}
+				return writeJSON(cmd, item)
+			}
 
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "Issue: %s\n", issue.ID)
@@ -57,7 +73,9 @@ func NewShowCmd() *cobra.Command {
 			fmt.Fprintf(out, "Type: %s\n", issue.IssueType)
 			fmt.Fprintf(out, "Priority: %d\n", issue.Priority)
 			fmt.Fprintf(out, "Status: %s %s\n", status, status.ShortBadge())
-
+			if len(labels) > 0 {
+				fmt.Fprintf(out, "Labels: %s\n", strings.Join(labels, ", "))
+			}
 			if issue.Assignee != "" {
 				fmt.Fprintf(out, "Assignee: %s\n", issue.Assignee)
 			}
@@ -66,8 +84,8 @@ func NewShowCmd() *cobra.Command {
 				agent = strings.TrimPrefix(agent, "@")
 				fmt.Fprintf(out, "Agent: @%s\n", agent)
 			}
-
 			fmt.Fprintf(out, "Description: %s\n", issue.Description)
+			fmt.Fprintf(out, "Comments: %d\n", commentCount)
 
 			if len(unclosedBlockers) > 0 {
 				fmt.Fprintln(out, "Blocked by:")
@@ -79,7 +97,6 @@ func NewShowCmd() *cobra.Command {
 					}
 				}
 			}
-
 			if len(edges.Dependents) > 0 {
 				fmt.Fprintln(out, "Blocks:")
 				for _, d := range edges.Dependents {
@@ -90,13 +107,13 @@ func NewShowCmd() *cobra.Command {
 					}
 				}
 			}
-
 			return nil
 		},
 	}
 
 	flags := cmd.Flags()
 	flags.StringVarP(&id, "issue-id", "i", "", "Issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

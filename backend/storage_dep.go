@@ -60,7 +60,7 @@ func (s *StorageImpl) GetDependencyEdges(issueID string) (*DependencyEdges, erro
 FROM issues p
 JOIN dependencies d ON d.parent_id = p.id
 WHERE d.child_id = ?
-ORDER BY p.priority DESC, p.created_at ASC`
+ORDER BY p.priority ASC, p.created_at ASC`
 
 	blockersRows, err := s.db.Query(blockersQuery, issueID)
 	if err != nil {
@@ -77,7 +77,7 @@ ORDER BY p.priority DESC, p.created_at ASC`
 FROM issues c
 JOIN dependencies d ON d.child_id = c.id
 WHERE d.parent_id = ?
-ORDER BY c.priority DESC, c.created_at ASC`
+ORDER BY c.priority ASC, c.created_at ASC`
 
 	dependentsRows, err := s.db.Query(dependentsQuery, issueID)
 	if err != nil {

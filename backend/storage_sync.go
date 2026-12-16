@@ -60,8 +60,31 @@ func (s *StorageImpl) ExportJSONL(w io.Writer) error {
 			return fmt.Errorf("encoding dependency: %w", err)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
 
-	return rows.Err()
+	memories, err := s.ListMemories()
+	if err != nil {
+		return fmt.Errorf("listing memories for export: %w", err)
+	}
+	for _, m := range memories {
+		record := map[string]interface{}{
+			"record_type": "memory",
+			"key":         m.Key,
+			"value":       m.Value,
+			"created_at":  m.CreatedAt.Format(time.RFC3339),
+			"updated_at":  m.UpdatedAt.Format(time.RFC3339),
+		}
+		if err := encoder.Encode(record); err != nil {
+			return fmt.Errorf("encoding memory %s: %w", m.Key, err)
+		}
+	}
+
+	return nil
 }
 
 // ImportJSONL reads issues and dependency records from JSONL and writes them into storage.
@@ -97,6 +120,33 @@ func (s *StorageImpl) ImportJSONL(r io.Reader) (int, int, error) {
 				}
 				depsCount++
 			}
+			continue
+		}
+
+		if recordType == "memory" {
+			key, _ := raw["key"].(string)
+			value, _ := raw["value"].(string)
+			if key == "" {
+				continue
+			}
+			createdAt, _ := raw["created_at"].(string)
+			updatedAt, _ := raw["updated_at"].(string)
+			now := time.Now().Format(time.RFC3339)
+			if createdAt == "" {
+				createdAt = now
+			}
+			if updatedAt == "" {
+				updatedAt = now
+			}
+			_, err := tx.Exec(`INSERT INTO memories (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+				ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, value, createdAt, updatedAt)
+			if err != nil {
+				return 0, 0, fmt.Errorf("upserting memory %s: %w", key, err)
+			}
+			continue
+		}
+
+		if recordType != "" && recordType != "issue" {
 			continue
 		}
 

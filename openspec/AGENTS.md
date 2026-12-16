@@ -18,6 +18,8 @@ Change management, design proposals, functional specifications, and implementati
   - `specs/`: Granular behavioral and capability specifications
   - `tasks.md`: Task checklist with completion tracking
 - Task checklists track implementation progress via Markdown checkboxes
+- Every task item must explicitly reference its corresponding sbeads bead ID (for example `sbeads-abc`) so spec tasks and tracker issues stay mapped
+- Spec deltas use `## ADDED Requirements`, `### Requirement:` headers, and `#### Scenario:` blocks with WHEN/THEN steps
 
 ## Work Guidance
 
@@ -26,7 +28,7 @@ Change management, design proposals, functional specifications, and implementati
 
 ## Verification
 
-(No automated verification suite for OpenSpec documents)
+- Validate changes: `openspec validate <change-name>` (when the `openspec` CLI is available)
 
 ## Child DOX Index
 

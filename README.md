@@ -1,6 +1,26 @@
 # sbeads
 
-`sbeads` is an ultra-lightweight, high-performance issue tracker and task coordinator designed for autonomous AI agents and software engineers. Built in Go on top of SQLite with Write-Ahead Logging (WAL), `sbeads` delivers zero-friction local task tracking, explicit dependency graphs, and atomic agent claim/close operations without external services or heavy daemon overhead.
+`sbeads` is **Classic Beads in Go**: an ultra-lightweight, high-performance issue tracker and task coordinator for autonomous AI agents and software engineers. Built in pure Go on top of SQLite with Write-Ahead Logging (WAL), `sbeads` delivers zero-friction local task tracking, explicit dependency graphs, and atomic agent claim/close operations without external services, daemons, or servers.
+
+---
+
+## Relationship to Upstream Beads
+
+`sbeads` follows the **Classic Beads** model — a single local SQLite database, simple Git-friendly JSONL export/import, and a compact CLI — rather than the newer Dolt-backed upstream stack.
+
+| Area | `sbeads` (Classic Beads in Go) | Upstream `beads` |
+|---|---|---|
+| Storage | Pure-Go SQLite (`modernc.org/sqlite`), WAL, HMAC-signed rows | Dolt-backed database (`bd` CLI) |
+| Sync | `export` / `import` over `.sbeads/issues.jsonl` | Dolt remotes / federation / tracker integrations |
+| Binary | Single static Go binary, `CGO_ENABLED=0` | Go binary + external Dolt dependency |
+| Priority | `P0` (critical) … `P4` (backlog), default `P2` | Same `P0`–`P4` scale, default `P2` |
+| IDs | `<prefix>-<hash>` with adaptive hash length (3→8 chars) | Adaptive hash IDs (3→8 chars) |
+| Schema | Versioned migrations with skew guard | Schema v45+, `BD_IGNORE_SCHEMA_SKEW` guard |
+| Agent surface | Bundled skill, `prime`, issue-tracking CLI | Bundled skill, `prime`, MCP server, `bd serve` |
+
+**Compatible concepts:** issue lifecycle (`open`/`claimed`/`blocked`/`closed`), dependency edges, labels, comments, project memories, `prime`, `doctor`, `init`, and JSON output.
+
+**Non-goals:** MCP server, HTTP server (`serve`), Dolt storage, formulas/gates, hierarchical child IDs (`<prefix>-<hash>.1`), external tracker sync, and federation. `sbeads` stays small and dependency-light on purpose.
 
 ---
 
@@ -22,11 +42,13 @@ Modern autonomous agent swarms and multi-agent development workflows require str
 
 ```
 sbeads/
-├── cmd/bd/           # CLI entrypoint, flag parsing, positional argument handling
+├── cmd/bd/           # CLI entrypoint, command slices, flag parsing, output formatting
 ├── internal/
-│   ├── types/        # Core data models (Issue, Dependency) and ID generation
-│   └── domain/       # Business logic, state transitions, validation, and domain errors
-└── backend/          # SQLite WAL storage engine, auto-schema creation, query execution
+│   ├── types/        # Core data models (Issue, Memory, Comment) and adaptive ID generation
+│   ├── domain/       # Business logic, state transitions, validation, and domain errors
+│   └── skill/        # Bundled skill discovery and lazy sync into ~/.agents/skills/sbeads
+├── skills/           # Embedded skill assets (//go:embed sbeads/SKILL.md)
+└── backend/          # SQLite WAL storage engine, schema migrations, integrity and queries
 ```
 
 ### Storage Engine: Pure-Go SQLite in WAL Mode
@@ -34,17 +56,19 @@ sbeads/
 - **Pure-Go Architecture (`CGO_ENABLED=0`)**: Backed by `modernc.org/sqlite`, `sbeads` requires zero C toolchains (`gcc`, `clang`, or `musl`) and compiles into 100% static, cross-platform standalone binaries for Linux, macOS, and Windows.
 - **Ancestor Discovery (repository-scoped)**: When executed from a nested subdirectory of a git repository, `sbeads` searches upwards only as far as the git root, resolving to `<foundDir>/sbeads.db`. A `.sbeads/` directory above the git root is never used, and outside a git repository the search is limited to the current working directory. From a git worktree, the search covers the worktree itself and then falls back to the shared `.sbeads/` at the main working tree root, so every worktree of a repository sees one database.
 - **WAL Mode (`_journal_mode=WAL&_busy_timeout=5000`)**: Connections open SQLite with Write-Ahead Logging and a 5,000ms busy timeout enabled. This allows concurrent readers, non-blocking reads while writes occur, and graceful lock acquisition, making it robust for concurrent agent swarms and subagents.
-- **Auto-Initialization**: Database tables and indices are created automatically via `CREATE TABLE IF NOT EXISTS` on first invocation.
+- **Versioned Schema & Skew Guard**: Schema changes run through numbered migrations tracked in `schema_meta` and `schema_migrations`. The current schema version is `2`. Opening a database created by a newer binary fails fast with a clear message; pass `--ignore-schema-skew` (or set `SBEADS_IGNORE_SCHEMA_SKEW=1`) to override.
+- **Adaptive Hash IDs**: New IDs use a short hash whose length grows with database size — 3 characters under 500 issues, then 4/5/6/7/8 at 500 / 10k / 200k / 4M / 80M issues. Collision retries step the hash length up. Existing IDs stay resolvable unchanged.
+- **Row Integrity**: Every issue row is signed with HMAC-SHA256 using `.sbeads/auth.key` (mode `0600`). Out-of-band edits to SQLite are rejected on read, and `sbeads doctor` verifies and (with `--fix`) signs legacy rows.
 
 ### Data Schema
 
 #### `issues`
 | Field | SQLite Type | Description |
 |---|---|---|
-| `id` | `TEXT PRIMARY KEY` | Unique ID in the format `<prefix>-<hash3>` (3-character Base36 random string, default prefix auto-detected from active git repository or overridden by `--prefix`) |
+| `id` | `TEXT PRIMARY KEY` | Unique ID in the format `<prefix>-<hash>` (adaptive 3–8 character Base36 hash; default prefix auto-detected from active git repository, persisted at `init`, or overridden by `--prefix`) |
 | `title` | `TEXT NOT NULL` | Short title or summary of the task |
 | `issue_type` | `TEXT NOT NULL` | Type classification (e.g. `bug`, `feature`, `task`) |
-| `priority` | `INTEGER NOT NULL` | Integer priority value (0 to 10, non-negative; higher = more urgent) |
+| `priority` | `INTEGER NOT NULL` | Priority level `0..4` (`0` = P0 critical … `4` = P4 backlog; default `2`; lower value = more urgent) |
 | `description`| `TEXT` | Detailed problem description, criteria, or agent brief |
 | `is_blocked` | `INTEGER DEFAULT 0`| Blocked state: `0` = unblocked / ready, `1` = blocked or in-progress |
 | `is_closed`  | `INTEGER DEFAULT 0`| Lifecycle status: `0` = open, `1` = closed |
@@ -62,6 +86,18 @@ sbeads/
 
 *Primary Key:* `(child_id, parent_id)`  
 *Semantics:* Child issue depends on parent issue (`child -> parent`). The parent issue must be completed before the child can proceed.
+
+#### `memories`
+Project-level facts stored as key/value pairs (`key` primary key, `value`, `created_at`, `updated_at`). Managed with `sbeads remember` / `recall` / `forget` and carried through JSONL sync as `record_type: "memory"` records.
+
+#### `issue_labels`
+Many-to-many labels attached to issues (`issue_id`, `label`, composite primary key). Removed automatically when an issue is deleted.
+
+#### `comments`
+Issue discussion entries (`id`, `issue_id`, `author`, `body`, `created_at`). Removed automatically when an issue is deleted.
+
+#### `schema_meta` & `schema_migrations`
+Metadata key/value store (active `prefix`, `skill_sync_hash`) plus applied migration versions and timestamps.
 
 ---
 
@@ -124,7 +160,7 @@ sudo mv ./sbeads /usr/local/bin/sbeads
 
 ## Configuration & Database Discovery
 
-`sbeads` resolves its database path using the standard beads search order:
+`sbeads` resolves its database path using this discovery order:
 
 1. **`SBEADS_DIR`**: If set, `sbeads` uses this directory (appending `sbeads.db`) or uses the direct path if pointing directly to a `.db` file.
 2. **`SBEADS_DB`**: If set, `sbeads` uses this database file path directly (or appends `sbeads.db` if pointing to a directory).
@@ -163,10 +199,12 @@ sbeads create [flags] [title]
 **Options & Flags:**
 - `-t`, `--title <string>`: Issue title (required if positional title omitted).
 - `-y`, `--type`, `--issue-type <string>`: Type category (e.g. `bug`, `feature`, `task`). Default: `task`.
-- `-p`, `--priority <int>`: Priority rating (0 to 10, default: `0`). Must be non-negative.
+- `-p`, `--priority <int>`: Priority level `0..4` (`P0` critical … `P4` backlog; default: `2`). Values outside `0..4` are rejected.
+- `--label <string>`: Attach a label (repeatable).
+- `--json`: Output the created issue as JSON.
 - `-d`, `--description <string>`: Detailed issue description or specification.
 - `-b`, `--blocked <0|1>`: Explicit blocked flag (`0` = unblocked, `1` = blocked). Default: `0`.
-- `--prefix <string>`: Custom issue ID prefix (defaults to active git project name, SBEADS_PREFIX, or `sbeads`).
+- `--prefix <string>`: Custom issue ID prefix (defaults to active git project name, SBEADS_PREFIX, persisted `init` prefix, or `sbeads`).
 - `-h`, `--help`: Help for create command.
 
 **Positional Shorthand:**
@@ -270,6 +308,8 @@ sbeads list --closed
 
 # Machine-readable JSON output
 sbeads list --json
+sbeads list --label bug
+sbeads ready --label bug --json
 ```
 
 **Output (Flat):**
@@ -405,6 +445,8 @@ Issue: sbeads-k7a
 Title: Fix database reconnection timeout
 Type: bug
 Priority: 2
+Labels: bug, backend
+Comments: 1
 Status: OPEN [O]
 Agent: @worker-1
 Description: Tokens must be immediately invalidated in SQLite cache upon logout
@@ -538,7 +580,9 @@ sbeads update [flags] [issue-id]
 **Options & Flags:**
 - `-t`, `--title <string>`: New title.
 - `-y`, `--type`, `--issue-type <string>`: New issue type.
-- `-p`, `--priority <int>`: New priority rating (non-negative).
+- `-p`, `--priority <int>`: New priority level `0..4`.
+- `--label <string>`: Attach a label (repeatable).
+- `--json`: Output the updated issue as JSON.
 - `-d`, `--description <string>`: New description.
 - `-b`, `--blocked <0|1>`: Set blocked state.
 
@@ -573,7 +617,7 @@ sbeads assign [issue-id] --assignee <user> --agent <agent-name>
 ---
 
 ### 14. `export` & `import` (Remote Sync)
-Exports and imports tasks to/from a merge-friendly line-by-line JSONL file (`.sbeads/issues.jsonl`) for Git collaboration.
+Exports and imports tasks, dependencies, and project memories to/from a merge-friendly line-by-line JSONL file (`.sbeads/issues.jsonl`) for Git collaboration. Memories are serialized as records with `"record_type": "memory"`; unknown record types are skipped safely.
 
 ```bash
 # Export local SQLite database to JSONL
@@ -598,6 +642,84 @@ sbeads version
 ```
 sbeads version dev-8fe518a
 ```
+
+---
+
+### 16. `init`
+Initializes the workspace idempotently: creates `.sbeads/`, the database, `auth.key` (mode `0600`), `.gitignore` entries, `AGENTS.md` onboarding hints, and lazily syncs the bundled skill to `~/.agents/skills/sbeads`.
+
+```bash
+sbeads init [--prefix <prefix>] [--quiet] [--json]
+```
+
+---
+
+### 17. `prime`
+Prints a compact startup briefing for agents: status counts, top ready issues, project memories, and workflow hints.
+
+```bash
+sbeads prime [--limit 5] [--json]
+```
+
+---
+
+### 18. `remember`, `recall`, `forget` (Project Memories)
+Stores durable project facts that agents should know across sessions.
+
+```bash
+sbeads remember <value> --key <key>     # or positional shorthand
+sbeads recall <key>                     # value only
+sbeads recall                           # all memories (or --json)
+sbeads forget <key>
+```
+
+---
+
+### 19. `label`
+Attaches, removes, and lists labels on issues. Labels can also be set via `create --label` / `update --label` and filtered via `list --label` / `ready --label`.
+
+```bash
+sbeads label add <issue-id> <label>
+sbeads label rm <issue-id> <label>
+sbeads label list <issue-id>
+```
+
+---
+
+### 20. `comment`, `comments`
+Adds and lists issue comments. `show` displays the comment count.
+
+```bash
+sbeads comment add <issue-id> <body> [--author <name>]
+sbeads comments <issue-id> [--json]
+```
+
+---
+
+### 21. `doctor`
+Checks workspace health and exits non-zero when a failure is found: `auth.key` permissions, HMAC signatures, schema version/skew, orphan dependencies, `.sbeads/issues.jsonl` drift, and bundled skill sync status.
+
+```bash
+sbeads doctor [--fix] [--json]
+```
+
+Safe repairs with `--fix`: sign legacy unsigned rows, enforce `auth.key` mode `0600`, and rewrite a drifted JSONL export.
+
+---
+
+### 22. `skill`
+Inspects or installs the bundled `sbeads` agent skill into `~/.agents/skills/sbeads`. Sync runs lazily on `init` and `skill` commands only — ordinary commands never touch the skills directory. User-modified copies are preserved; use `--force` to overwrite.
+
+```bash
+sbeads skill status [--json]
+sbeads skill install [--force] [--json]
+```
+
+---
+
+### JSON Output
+
+All mutating and query commands accept `--json` for machine-readable output with consistent issue fields (`id`, `title`, `issue_type`, `priority`, `status`, `labels`, `comment_count`, timestamps). List and ready commands return arrays; single-issue commands return objects.
 
 ---
 

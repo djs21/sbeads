@@ -9,7 +9,10 @@ import (
 )
 
 func NewUnclaimCmd() *cobra.Command {
-	var id string
+	var (
+		id       string
+		jsonFlag bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "unclaim [issue-id]",
@@ -33,6 +36,9 @@ func NewUnclaimCmd() *cobra.Command {
 				return fmt.Errorf("unclaiming issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(issue, domain.StatusOpen))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Unclaimed issue: %s (%s)\n", issue.ID, issue.Title)
 			return nil
 		},
@@ -40,6 +46,7 @@ func NewUnclaimCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVarP(&id, "issue-id", "i", "", "Issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

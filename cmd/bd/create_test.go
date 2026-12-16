@@ -47,8 +47,30 @@ func TestCreateCommand(t *testing.T) {
 
 	t.Run("Create with negative priority fails", func(t *testing.T) {
 		_, err := executeCmd("create", "-t", "Negative Priority Issue", "-p", "-1")
-		if err == nil || !strings.Contains(err.Error(), "priority must be non-negative") {
-			t.Fatalf("expected negative priority error, got: %v", err)
+		if err == nil || !strings.Contains(err.Error(), "priority must be between 0 and 4") {
+			t.Fatalf("expected priority range error, got: %v", err)
+		}
+	})
+
+	t.Run("Create with priority above P4 fails", func(t *testing.T) {
+		_, err := executeCmd("create", "-t", "Too Urgent Issue", "-p", "5")
+		if err == nil || !strings.Contains(err.Error(), "priority must be between 0 and 4") {
+			t.Fatalf("expected priority range error, got: %v", err)
+		}
+	})
+
+	t.Run("Create defaults to P2", func(t *testing.T) {
+		out, err := executeCmd("create", "-t", "Default Priority Issue")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		id := parseCreatedID(t, out)
+		showOut, err := executeCmd("show", id)
+		if err != nil {
+			t.Fatalf("show failed: %v", err)
+		}
+		if !strings.Contains(showOut, "Priority: 2") {
+			t.Errorf("expected default priority 2, got: %s", showOut)
 		}
 	})
 

@@ -81,7 +81,12 @@ Default section order:
 - Issue deletion is supported via `delete` (aliases `rm`, `del`) with dependency safety guards and `--force` cascade
 - When deleting dependency edges, use `dep rm` (aliases `remove`, `del`)
 - Database integrity: All issue rows are signed using HMAC-SHA256 via `.sbeads/auth.key` (with strict 0600 file permissions). Raw external modifications to SQLite are rejected.
-- Remote synchronization: Use `sbeads export` and `sbeads import` with `.sbeads/issues.jsonl` for clean, merge-friendly multi-machine Git workflows
+- Remote synchronization: Use `sbeads export` and `sbeads import` with `.sbeads/issues.jsonl` for clean, merge-friendly multi-machine Git workflows (memories travel as `record_type: "memory"` records)
+- Identity & scope: `sbeads` is positioned as "Classic Beads in Go" — local SQLite + JSONL sync only; MCP server, HTTP server, Dolt, formulas/gates, hierarchical child IDs, external tracker sync, and federation are non-goals
+- Priority contract: issue priorities are `0..4` (`P0` critical … `P4` backlog, default `2`); lower value is more urgent; all list/ready/tree/dep orderings sort `priority ASC, created_at ASC, id ASC`; out-of-range values are rejected on write (`ErrInvalidPriority`)
+- Schema contract: numbered migrations in `backend` tracked via `schema_meta`/`schema_migrations` (`KnownSchemaVersion`); opening a newer-schema database fails fast unless `--ignore-schema-skew` or `SBEADS_IGNORE_SCHEMA_SKEW=1` is set (warning to stderr)
+- ID contract: adaptive Base36 hash length `3..8` based on issue count (`HashLengthForCount`), stepping up on collision retry; existing IDs stay resolvable
+- Agent surface: `init`, `prime`, project memories (`remember`/`recall`/`forget`), labels, comments, `doctor [--fix]`, shared `--json` output layer, and bundled skill embedded from `skills/sbeads/SKILL.md` with lazy sync to `~/.agents/skills/sbeads` triggered only by `init` and `skill` commands (user-modified copies preserved unless `--force`)
 
 ## Child DOX Index
 
@@ -99,6 +104,7 @@ Root scope retains repository-wide governance, root build scripts (`build.sh`), 
 
 This repository uses sbeads for lightweight, dependency-aware local issue tracking and multi-agent coordination.
 
+- **Session start**: Run `sbeads prime` for counts, top ready work, and project memories.
 - **Check ready tasks**: Run `sbeads ready` to view unblocked tasks.
 - **Claim a task**: Run `sbeads claim <id> --agent <name>` before working.
 - **Release a claim**: Run `sbeads unclaim <id>` if aborted or blocked.

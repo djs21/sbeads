@@ -24,8 +24,8 @@ func (d *IssueDomain) CreateIssue(issue *types.Issue) (*types.Issue, error) {
 	if issue.Title == "" {
 		return nil, ErrEmptyTitle
 	}
-	if issue.Priority < 0 {
-		return nil, ErrNegativePriority
+	if issue.Priority < types.PriorityMin || issue.Priority > types.PriorityMax {
+		return nil, ErrInvalidPriority
 	}
 	if issue.IsBlocked == 0 && issue.IsClosed == 1 {
 		return nil, ErrClosedBlocked
@@ -171,8 +171,8 @@ func (d *IssueDomain) UpdateIssue(id string, title, issueType, description *stri
 		issue.Description = *description
 	}
 	if priority != nil {
-		if *priority < 0 {
-			return nil, ErrNegativePriority
+		if *priority < types.PriorityMin || *priority > types.PriorityMax {
+			return nil, ErrInvalidPriority
 		}
 		issue.Priority = *priority
 	}

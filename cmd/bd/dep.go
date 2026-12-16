@@ -31,6 +31,7 @@ func newDepAddCmd() *cobra.Command {
 	var (
 		childID  string
 		parentID string
+		jsonFlag bool
 	)
 
 	cmd := &cobra.Command{
@@ -54,6 +55,9 @@ func newDepAddCmd() *cobra.Command {
 				return fmt.Errorf("adding dependency: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, map[string]string{"child_id": childID, "parent_id": parentID, "status": "added"})
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Added dependency: %s -> %s\n", childID, parentID)
 			return nil
 		},
@@ -62,12 +66,16 @@ func newDepAddCmd() *cobra.Command {
 	flags := cmd.Flags()
 	flags.StringVar(&childID, "child", "", "Child issue ID")
 	flags.StringVar(&parentID, "parent", "", "Parent issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }
 
 func newDepListCmd() *cobra.Command {
-	var issueID string
+	var (
+		issueID  string
+		jsonFlag bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "list [issue-id]",
@@ -90,6 +98,12 @@ func newDepListCmd() *cobra.Command {
 				return fmt.Errorf("listing dependencies: %w", err)
 			}
 
+			if jsonFlag {
+				if deps == nil {
+					deps = []string{}
+				}
+				return writeJSON(cmd, map[string]interface{}{"issue_id": issueID, "dependencies": deps})
+			}
 			if len(deps) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "No dependencies")
 				return nil
@@ -104,6 +118,7 @@ func newDepListCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVar(&issueID, "issue-id", "", "Issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }
@@ -112,6 +127,7 @@ func newDepRemoveCmd() *cobra.Command {
 	var (
 		childID  string
 		parentID string
+		jsonFlag bool
 	)
 
 	cmd := &cobra.Command{
@@ -136,6 +152,9 @@ func newDepRemoveCmd() *cobra.Command {
 				return fmt.Errorf("removing dependency: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, map[string]string{"child_id": childID, "parent_id": parentID, "status": "removed"})
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Removed dependency: %s -> %s\n", childID, parentID)
 			return nil
 		},
@@ -144,6 +163,7 @@ func newDepRemoveCmd() *cobra.Command {
 	flags := cmd.Flags()
 	flags.StringVar(&childID, "child", "", "Child issue ID")
 	flags.StringVar(&parentID, "parent", "", "Parent issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

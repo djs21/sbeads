@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"sbeads/internal/domain"
 )
 
 func NewUpdateCmd() *cobra.Command {
@@ -15,6 +16,8 @@ func NewUpdateCmd() *cobra.Command {
 		description string
 		priority    int
 		blocked     int
+		labels      []string
+		jsonFlag    bool
 	)
 
 	cmd := &cobra.Command{
@@ -48,8 +51,8 @@ func NewUpdateCmd() *cobra.Command {
 				pBlocked = &blocked
 			}
 
-			if pTitle == nil && pType == nil && pDesc == nil && pPriority == nil && pBlocked == nil {
-				return errors.New("at least one field flag (--title, --type, --description, --priority, --blocked) must be provided")
+			if pTitle == nil && pType == nil && pDesc == nil && pPriority == nil && pBlocked == nil && len(labels) == 0 {
+				return errors.New("at least one field flag (--title, --type, --description, --priority, --blocked, --label) must be provided")
 			}
 
 			appCtx := GetAppContext(cmd.Context())
@@ -61,7 +64,15 @@ func NewUpdateCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("updating issue: %w", err)
 			}
+			for _, label := range labels {
+				if err := appCtx.Storage.AddLabel(updated.ID, label); err != nil {
+					return fmt.Errorf("adding label: %w", err)
+				}
+			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(updated, domain.StatusOpen))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Updated issue: %s (%s)\n", updated.ID, updated.Title)
 			return nil
 		},
@@ -75,6 +86,8 @@ func NewUpdateCmd() *cobra.Command {
 	flags.StringVarP(&description, "description", "d", "", "New issue description")
 	flags.IntVarP(&priority, "priority", "p", 0, "New priority rating")
 	flags.IntVarP(&blocked, "blocked", "b", 0, "Set blocked state (0 or 1)")
+	flags.StringArrayVar(&labels, "label", nil, "Label to attach (repeatable)")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

@@ -9,7 +9,10 @@ import (
 )
 
 func NewImportCmd() *cobra.Command {
-	var inputFile string
+	var (
+		inputFile string
+		jsonFlag  bool
+	)
 
 	cmd := &cobra.Command{
 		Use:     "import",
@@ -37,12 +40,16 @@ func NewImportCmd() *cobra.Command {
 				return fmt.Errorf("importing data: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, map[string]interface{}{"issues": issuesCount, "dependencies": depsCount, "path": sourcePath, "status": "imported"})
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Imported %d issues and %d dependencies from %s\n", issuesCount, depsCount, sourcePath)
 			return nil
 		},
 	}
 
 	cmd.Flags().StringVarP(&inputFile, "input", "i", "", "Source JSONL file path (defaults to .sbeads/issues.jsonl)")
+	cmd.Flags().BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

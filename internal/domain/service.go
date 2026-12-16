@@ -1,8 +1,8 @@
 package domain
 
 import (
-	"sbeads/internal/types"
 	"sbeads/backend"
+	"sbeads/internal/types"
 )
 
 // GenerateID generates a unique ID
@@ -12,14 +12,16 @@ func GenerateID() string {
 
 // ServiceDomain combines all domain logic
 type ServiceDomain struct {
-	issue    *IssueDomain
+	storage    *backend.StorageImpl
+	issue      *IssueDomain
 	dependency *DependencyDomain
 }
 
 // NewServiceDomain creates a new service domain
 func NewServiceDomain(storage *backend.StorageImpl) *ServiceDomain {
 	return &ServiceDomain{
-		issue:    NewIssueDomain(storage),
+		storage:    storage,
+		issue:      NewIssueDomain(storage),
 		dependency: NewDependencyDomain(storage),
 	}
 }
@@ -32,8 +34,13 @@ func (s *ServiceDomain) Create(title, issueType string, priority int, descriptio
 // CreateWithPrefix creates a new issue with a specified prefix
 func (s *ServiceDomain) CreateWithPrefix(prefix, title, issueType string, priority int, description string, blocked int) (*types.Issue, error) {
 	clean := CleanPrefix(prefix)
+	count, err := s.storage.CountIssues()
+	if err != nil {
+		return nil, err
+	}
+	hashLen := types.HashLengthForCount(count)
 	issue := &types.Issue{
-		ID:          types.GenerateIDWithPrefix(clean),
+		ID:          types.GenerateIDWithPrefixAndLength(clean, hashLen),
 		Title:       title,
 		IssueType:   issueType,
 		Priority:    priority,

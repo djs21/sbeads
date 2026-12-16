@@ -12,6 +12,7 @@ func NewAssignCmd() *cobra.Command {
 		id       string
 		assignee string
 		agent    string
+		jsonFlag bool
 	)
 
 	cmd := &cobra.Command{
@@ -51,6 +52,9 @@ func NewAssignCmd() *cobra.Command {
 				return fmt.Errorf("assigning issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(issue, issueStatusSimple(issue)))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Assigned issue: %s (%s)\n", issue.ID, issue.Title)
 			return nil
 		},
@@ -60,6 +64,7 @@ func NewAssignCmd() *cobra.Command {
 	flags.StringVar(&id, "id", "", "Issue ID")
 	flags.StringVarP(&assignee, "assignee", "a", "", "Assignee user or role")
 	flags.StringVarP(&agent, "agent", "m", "", "Agent identifier")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

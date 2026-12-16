@@ -5,10 +5,14 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"sbeads/internal/domain"
 )
 
 func NewReopenCmd() *cobra.Command {
-	var id string
+	var (
+		id       string
+		jsonFlag bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "reopen [id]",
@@ -31,6 +35,9 @@ func NewReopenCmd() *cobra.Command {
 				return fmt.Errorf("reopening issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(reopened, domain.StatusOpen))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Reopened issue: %s (%s)\n", reopened.ID, reopened.Title)
 			return nil
 		},
@@ -38,6 +45,7 @@ func NewReopenCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVar(&id, "id", "", "Issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

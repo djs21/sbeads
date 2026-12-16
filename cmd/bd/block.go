@@ -5,10 +5,14 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"sbeads/internal/domain"
 )
 
 func NewBlockCmd() *cobra.Command {
-	var id string
+	var (
+		id       string
+		jsonFlag bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "block [id]",
@@ -32,6 +36,9 @@ func NewBlockCmd() *cobra.Command {
 				return fmt.Errorf("blocking issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(updated, domain.StatusBlocked))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Blocked issue: %s (%s)\n", updated.ID, updated.Title)
 			return nil
 		},
@@ -39,12 +46,16 @@ func NewBlockCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVar(&id, "id", "", "Issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }
 
 func NewUnblockCmd() *cobra.Command {
-	var id string
+	var (
+		id       string
+		jsonFlag bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "unblock [id]",
@@ -68,6 +79,9 @@ func NewUnblockCmd() *cobra.Command {
 				return fmt.Errorf("unblocking issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(updated, domain.StatusOpen))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Unblocked issue: %s (%s)\n", updated.ID, updated.Title)
 			return nil
 		},
@@ -75,6 +89,7 @@ func NewUnblockCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVar(&id, "id", "", "Issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

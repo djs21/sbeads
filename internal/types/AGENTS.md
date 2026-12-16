@@ -6,14 +6,15 @@ Data models, constants, and ID generation utilities for sbeads.
 
 ## Ownership
 
-- Data structures: `Issue` and `Dependency`
-- Cryptographic Base36 identifier generation (`GenerateID`, `GenerateIDWithPrefix`, `GenerateShortHash`)
+- Data structures: `Issue`, `Dependency`, `Memory`, and `Comment`
+- Priority constants (`PriorityMin = 0`, `PriorityMax = 4`, `PriorityDefault = 2`)
+- Adaptive Base36 identifier generation (`GenerateID`, `GenerateIDWithPrefix`, `GenerateShortHashWithLength`, `HashLengthForCount`, `NextRetryLength`, `ClampHashLength`)
 - Shared character sets and formatting constants
 
 ## Local Contracts
 
-- Identifiers follow the format `<prefix>-<hash3>`, where `<prefix>` defaults to `sbeads` and `<hash3>` is a 3-character random string from Base36 charset `0123456789abcdefghijklmnopqrstuvwxyz`
-- `Issue` and `Dependency` structs remain plain Go structures with standard types and `time.Time`
+- Identifiers follow the format `<prefix>-<hash>`, where `<prefix>` defaults to `sbeads` and `<hash>` is a Base36 string from `0123456789abcdefghijklmnopqrstuvwxyz` whose length adapts to issue count (3 chars <500 issues, then 4/5/6/7/8 at 500/10k/200k/4M/80M; bounded by `MinHashLength=3` and `MaxHashLength=8`)
+- `Issue`, `Dependency`, `Memory`, and `Comment` structs remain plain Go structures with standard types and `time.Time`
 - Status fields use integer flags (`IsBlocked`, `IsClosed`, `IsClaimed`)
 
 ## Work Guidance

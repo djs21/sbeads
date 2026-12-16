@@ -62,7 +62,17 @@ func TestIssueDomain_CreateIssue(t *testing.T) {
 				IssueType: "task",
 				Priority:  -1,
 			},
-			expectedErr: ErrNegativePriority,
+			expectedErr: ErrInvalidPriority,
+		},
+		{
+			name: "Priority above P4",
+			issue: &types.Issue{
+				ID:        "issue-high-prio",
+				Title:     "Title",
+				IssueType: "task",
+				Priority:  5,
+			},
+			expectedErr: ErrInvalidPriority,
 		},
 		{
 			name: "Closed but not blocked",

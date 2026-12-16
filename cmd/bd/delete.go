@@ -9,8 +9,9 @@ import (
 
 func NewDeleteCmd() *cobra.Command {
 	var (
-		id      string
-		cascade bool
+		id       string
+		cascade  bool
+		jsonFlag bool
 	)
 
 	cmd := &cobra.Command{
@@ -34,6 +35,9 @@ func NewDeleteCmd() *cobra.Command {
 				return fmt.Errorf("deleting issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, map[string]string{"id": id, "status": "deleted"})
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Deleted issue: %s\n", id)
 			return nil
 		},
@@ -43,6 +47,7 @@ func NewDeleteCmd() *cobra.Command {
 	flags.StringVar(&id, "id", "", "Issue ID")
 	flags.BoolVarP(&cascade, "force", "f", false, "Force delete and cascade remove all dependencies")
 	flags.BoolVarP(&cascade, "cascade", "c", false, "Cascade remove all dependencies")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

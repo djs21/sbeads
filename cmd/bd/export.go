@@ -9,7 +9,10 @@ import (
 )
 
 func NewExportCmd() *cobra.Command {
-	var outputFile string
+	var (
+		outputFile string
+		jsonFlag   bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "export",
@@ -39,12 +42,16 @@ func NewExportCmd() *cobra.Command {
 				return fmt.Errorf("exporting data: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, map[string]string{"path": targetPath, "status": "exported"})
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Exported issues and dependencies to %s\n", targetPath)
 			return nil
 		},
 	}
 
 	cmd.Flags().StringVarP(&outputFile, "output", "o", "", "Target JSONL file path (defaults to .sbeads/issues.jsonl)")
+	cmd.Flags().BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

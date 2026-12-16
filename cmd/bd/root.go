@@ -12,10 +12,12 @@ import (
 
 func NewRootCmd() *cobra.Command {
 	var dbPathFlag string
+	var ignoreSchemaSkew bool
 
 	rootCmd := &cobra.Command{
 		Use:           "sbeads",
-		Short:         "Minimal issue tracker",
+		Short:         "Classic Beads in Go: lightweight SQLite issue tracker for agents",
+		Long:          "Classic Beads in Go: a lightweight, SQLite WAL + JSONL + HMAC issue tracker and dependency graph for AI agents and developers.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
@@ -28,7 +30,10 @@ func NewRootCmd() *cobra.Command {
 				dbPath = getDBPath()
 			}
 
-			if err := backend.CreateTables(dbPath); err != nil {
+			// doctor must open skewed databases so it can report the skew itself
+			isDoctor := cmd.Name() == "doctor"
+			opts := backend.Options{IgnoreSchemaSkew: ignoreSchemaSkew || isDoctor || backend.EnvIgnoreSchemaSkew()}
+			if err := backend.CreateTablesWithOptions(dbPath, opts); err != nil {
 				return fmt.Errorf("creating tables: %w", err)
 			}
 
@@ -38,7 +43,7 @@ func NewRootCmd() *cobra.Command {
 			// Automatically inject sbeads protocol guide into AGENTS.md on first use
 			_, _ = domain.EnsureAgentsOnboarding(filepath.Dir(dbPath))
 
-			storage, err := backend.NewStorage(dbPath)
+			storage, err := backend.NewStorageWithOptions(dbPath, opts)
 			if err != nil {
 				return fmt.Errorf("creating storage: %w", err)
 			}
@@ -67,6 +72,7 @@ func NewRootCmd() *cobra.Command {
 	}
 
 	rootCmd.PersistentFlags().StringVar(&dbPathFlag, "db", "", "Database path")
+	rootCmd.PersistentFlags().BoolVar(&ignoreSchemaSkew, "ignore-schema-skew", false, "Proceed despite a newer database schema version")
 
 	rootCmd.AddCommand(NewCreateCmd())
 	rootCmd.AddCommand(NewReadyCmd())
@@ -85,6 +91,16 @@ func NewRootCmd() *cobra.Command {
 	rootCmd.AddCommand(NewBlockCmd())
 	rootCmd.AddCommand(NewUnblockCmd())
 	rootCmd.AddCommand(NewAssignCmd())
+	rootCmd.AddCommand(NewInitCmd())
+	rootCmd.AddCommand(NewSkillCmd())
+	rootCmd.AddCommand(NewPrimeCmd())
+	rootCmd.AddCommand(NewRememberCmd())
+	rootCmd.AddCommand(NewRecallCmd())
+	rootCmd.AddCommand(NewForgetCmd())
+	rootCmd.AddCommand(NewLabelCmd())
+	rootCmd.AddCommand(NewCommentCmd())
+	rootCmd.AddCommand(NewCommentsCmd())
+	rootCmd.AddCommand(NewDoctorCmd())
 
 	return rootCmd
 }

@@ -13,7 +13,8 @@ Business logic, issue lifecycle transitions, dependency graph resolution, and do
 - Project prefix resolution and sanitization (`DetectProjectPrefix`, `CleanPrefix`)
 - Git repository root discovery (`FindGitRoot`) and main working tree resolution for worktrees (`MainWorktreeRoot`), shared by prefix resolution, `.gitignore` protection, `AGENTS.md` onboarding, and CLI database discovery
 - Dependency cycle detection and blocking rules
-- Domain errors (`ErrIssueNotFound`, `ErrCircularDependency`, `ErrSelfDependency`, `ErrParentNotClosed`)
+- Issue priority validation (`0..4`, default `2`, `ErrInvalidPriority`)
+- Domain errors (`ErrIssueNotFound`, `ErrInvalidPriority`, `ErrCircularDependency`, `ErrSelfDependency`, `ErrParentNotClosed`, `ErrIssueAlreadyClaimed`, `ErrIssueAlreadyClosed`)
 
 ## Local Contracts
 
@@ -27,6 +28,8 @@ Business logic, issue lifecycle transitions, dependency graph resolution, and do
 - Issues must exist in storage before dependencies can be created
 - Deleting an issue with active dependents requires explicit cascade
 - Project prefix resolves to active git root directory name or fallback "sbeads"
+- Issue creation sizes the hash length from `Storage.CountIssues()` via `types.HashLengthForCount`
+- Priorities must be within `types.PriorityMin..PriorityMax` (`0..4`) on create and update
 
 ## Work Guidance
 

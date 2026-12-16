@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"sbeads/internal/domain"
 )
 
 func NewClaimCmd() *cobra.Command {
@@ -12,6 +13,7 @@ func NewClaimCmd() *cobra.Command {
 		id       string
 		assignee string
 		agent    string
+		jsonFlag bool
 	)
 
 	cmd := &cobra.Command{
@@ -35,6 +37,9 @@ func NewClaimCmd() *cobra.Command {
 				return fmt.Errorf("claiming issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(issue, domain.StatusClaimed))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Claimed issue: %s (%s) by %s\n", issue.ID, issue.Title, agent)
 			return nil
 		},
@@ -44,6 +49,7 @@ func NewClaimCmd() *cobra.Command {
 	flags.StringVarP(&id, "issue-id", "i", "", "Issue ID")
 	flags.StringVarP(&assignee, "assignee", "a", "", "Assignee")
 	flags.StringVarP(&agent, "agent", "m", "me", "Agent name")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }

@@ -41,8 +41,13 @@ type StorageImpl struct {
 	authKey []byte
 }
 
-// NewStorage creates a new database storage
+// NewStorage creates a new database storage (honoring SBEADS_IGNORE_SCHEMA_SKEW).
 func NewStorage(path string) (*StorageImpl, error) {
+	return NewStorageWithOptions(path, Options{IgnoreSchemaSkew: EnvIgnoreSchemaSkew()})
+}
+
+// NewStorageWithOptions opens the database, enforces the schema guard and applies migrations.
+func NewStorageWithOptions(path string, opts Options) (*StorageImpl, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, fmt.Errorf("creating database directory: %w", err)
 	}
@@ -52,10 +57,15 @@ func NewStorage(path string) (*StorageImpl, error) {
 	}
 	db.SetMaxOpenConns(1)
 
+	if err := ensureSchema(db, opts); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
 	authKey, err := EnsureAuthKey(filepath.Dir(path))
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("initializing auth key: %w", err)
+		return nil, err
 	}
 
 	return &StorageImpl{db: db, authKey: authKey}, nil
@@ -85,8 +95,10 @@ func (s *StorageImpl) CreateIssue(issue *types.Issue) error {
 		}
 		// If collision on unique constraint and ID is generated (has prefix), regenerate hash and retry
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") && strings.Contains(issue.ID, "-") {
-			parts := strings.Split(issue.ID, "-")
-			issue.ID = types.GenerateIDWithPrefix(parts[0])
+			idx := strings.LastIndex(issue.ID, "-")
+			prefix, hashLen := issue.ID[:idx], len(issue.ID)-idx-1
+			nextLen := types.NextRetryLength(hashLen, attempt+1)
+			issue.ID = types.GenerateIDWithPrefixAndLength(prefix, nextLen)
 			continue
 		}
 		return err
@@ -287,6 +299,12 @@ func (s *StorageImpl) DeleteIssue(id string, cascade bool) error {
 	if _, err := tx.Exec("DELETE FROM dependencies WHERE child_id = ? OR parent_id = ?", id, id); err != nil {
 		return fmt.Errorf("deleting dependencies: %w", err)
 	}
+	if _, err := tx.Exec("DELETE FROM issue_labels WHERE issue_id = ?", id); err != nil {
+		return fmt.Errorf("deleting labels: %w", err)
+	}
+	if _, err := tx.Exec("DELETE FROM comments WHERE issue_id = ?", id); err != nil {
+		return fmt.Errorf("deleting comments: %w", err)
+	}
 
 	res, err := tx.Exec("DELETE FROM issues WHERE id = ?", id)
 	if err != nil {
@@ -316,7 +334,7 @@ func (s *StorageImpl) GetReadyIssues() ([]types.Issue, error) {
 		JOIN issues p ON d.parent_id = p.id
 		WHERE d.child_id = issues.id AND p.is_closed = 0
 	  )
-	ORDER BY priority DESC, created_at ASC`
+	ORDER BY priority ASC, created_at ASC, id ASC`
 
 	rows, err := s.db.Query(query)
 	if err != nil {

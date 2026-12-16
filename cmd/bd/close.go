@@ -5,10 +5,14 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"sbeads/internal/domain"
 )
 
 func NewCloseCmd() *cobra.Command {
-	var id string
+	var (
+		id       string
+		jsonFlag bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "close [issue-id]",
@@ -31,6 +35,9 @@ func NewCloseCmd() *cobra.Command {
 				return fmt.Errorf("closing issue: %w", err)
 			}
 
+			if jsonFlag {
+				return writeJSON(cmd, issueToJSON(issue, domain.StatusClosed))
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Closed issue: %s (%s)\n", issue.ID, issue.Title)
 			return nil
 		},
@@ -38,6 +45,7 @@ func NewCloseCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVarP(&id, "issue-id", "i", "", "Issue ID")
+	flags.BoolVar(&jsonFlag, "json", false, "Output in JSON format")
 
 	return cmd
 }
