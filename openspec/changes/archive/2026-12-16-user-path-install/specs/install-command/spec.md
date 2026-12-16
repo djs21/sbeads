@@ -37,11 +37,11 @@ For non-root invocations, `install` and `uninstall` SHALL resolve the target bin
 - **WHEN** `sbeads install` runs as a non-root user and a writable `$HOME` `PATH` directory exists
 - **THEN** the binary is installed there without root and no root error is shown
 
-#### Scenario: Non-root install with no user PATH directory
+#### Scenario: Non-root install
 - **WHEN** `sbeads install` runs as a non-root user and no writable `$HOME` `PATH` directory exists
 - **THEN** it resolves to `/usr/local/bin/sbeads`, exits with code 1, reports `must run as root (use sudo)`, and does not create or modify `/usr/local/bin/sbeads`
 
-#### Scenario: Non-root uninstall of system binary
+#### Scenario: Non-root uninstall
 - **WHEN** `sbeads uninstall` runs as a non-root user, no user target exists, and `/usr/local/bin/sbeads` exists
 - **THEN** it exits with code 1, reports `must run as root (use sudo)`, and does not remove `/usr/local/bin/sbeads`
 
